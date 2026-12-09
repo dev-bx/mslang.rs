@@ -1,0 +1,7 @@
+function f() {
+    let before = x;
+    var x = 42;
+    let after = x;
+    return [typeof before, after];
+}
+return f();

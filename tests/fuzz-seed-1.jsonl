@@ -1,0 +1,500 @@
+{"src":"return (((1 % -8) * (-9 - 6)) > -2);","ts":false}
+{"src":"return (((-0.25 - 2.5) > (-5 / 5)) ? !false : (((4 != (0/0)) || (\"a\" == \"b\")) ? ((\"a\" != \"a\") || true) : (3 >= -9)));","ts":true}
+{"src":"return (((0.25 - -8) < 4) ? !(false && (\"абв\" == (10).toString())) : (!false || (true ? (-4 != 9) : (\"\" == \"b\"))));","ts":true}
+{"src":"return (1/0);","ts":"Infinity"}
+{"src":"return -10;","ts":-10}
+{"src":"return ((\"1\" == (\"b\" + \"\")) ? !(-2.5 > 8) : ((false || (-2 < 0)) || (1 != -8)));","ts":true}
+{"src":"return -((10 ^ -(0)));","ts":-10}
+{"src":"return ((\"a\" + \"1\") + ((-1.5).toString() + \"1\"));","ts":"a1-1.51"}
+{"src":"return -2;","ts":-2}
+{"src":"return ((!(\"a\" != \"1\") && false) && ((6 << -2) == (1/0)));","ts":false}
+{"src":"return -2.5;","ts":-2.5}
+{"src":"return ((((-6 < (0/0)) && (-7 < 1)) && ((\"ab\" == \"a\") || ((2).toString() != \"ab\"))) || (((\"b\" == \"ab\") || (-0.25 < 0.75)) || false));","ts":true}
+{"src":"return (-(-4) != 4);","ts":false}
+{"src":"return ((((0/0) >> 3) % (9 >> -1)) | 0);","ts":0}
+{"src":"return (\"абв\" + (\"1\" + \"1\"));","ts":"абв11"}
+{"src":"return (\"b\" + (\"ab\" + ((-5).toString() + \"b\")));","ts":"bab-5b"}
+{"src":"return !((true && true) ? ((0 <= -9) || (-10 > 3)) : ((0 < 9) && ((1/0) <= 1.75)));","ts":true}
+{"src":"return true;","ts":true}
+{"src":"return ((((((0/0)).toString() == \"1\") && ((0/0) != 8)) && !true) || (((\"абв\" == \"b\") && (-0.5 >= 4)) || !(-7 >= -9)));","ts":false}
+{"src":"return (3 | ((-2.25 & -0.75) << 2));","ts":3}
+{"src":"return (((-2.25 << 7) % (0.5 + -6)) >> -2.25);","ts":-1}
+{"src":"return -2;","ts":-2}
+{"src":"return (!((-9 == 4) || true) || !!(-7 < -2));","ts":true}
+{"src":"return (((3 / (1/0))).toString() == (((0).toString() + (-2).toString()) + (\"b\" + \"ab\")));","ts":false}
+{"src":"return (((\"\" + (-2).toString()) + (\"\" + ((0/0)).toString())) + (\"a\" + ((-2.25).toString() + \"a\")));","ts":"-2NaNa-2.25a"}
+{"src":"return -5;","ts":-5}
+{"src":"return true;","ts":true}
+{"src":"return ((!((1).toString() != \"a\") && ((4 != 2.25) || (\"абв\" != \"ab\"))) || ((\"ab\" == \"ab\") && ((10 >= -2.5) || (\"абв\" != \"a\"))));","ts":true}
+{"src":"return ((((-5).toString() == \"a\") && !(-4 <= (0/0))) || (((-1 <= -5) ? (-7 > -0.75) : false) && ((5).toString() != \"b\")));","ts":false}
+{"src":"return (((3 < 10) ? ((-1 == (0/0)) && (-1 <= (0/0))) : (true || ((-1.25).toString() != (2).toString()))) && ((5 == 5) || (\"1\" == \"ab\")));","ts":false}
+{"src":"return ((((\"ab\" != \"a\") || (\"ab\" == \"ab\")) ? (((-2.5).toString() == (4).toString()) ? true : (4 > 0)) : ((\"b\" == \"абв\") || false)) || (((\"\" != \"абв\") || (\"ab\" == (0).toString())) && !(\"абв\" != (0).toString())));","ts":true}
+{"src":"return ((\"1\" + ((-3).toString() + \"1\")) != \"\");","ts":true}
+{"src":"return (-7 - ((1 / 10) / (-10 & -1)));","ts":-6.99}
+{"src":"return (4 >> 8);","ts":0}
+{"src":"return ((5 + \"a\") < [1]);","ts":{"error":"TypeMismatch"}}
+{"src":"return (((-10 | 7)).toString() + (((-9).toString() + \"a\") + (\"\" + (1).toString())));","ts":"-9-9a1"}
+{"src":"return (\"ab\" + ((\"\" + \"\") + \"абв\"));","ts":"abабв"}
+{"src":"return false;","ts":false}
+{"src":"return ((((-2 >= -6) && (1 >= -2.25)) || (((10).toString() != (-0.25).toString()) || false)) && ((-6 < 0) ? (true || false) : ((-2 > 1) && true)));","ts":true}
+{"src":"return ((!((-10).toString() != \"абв\") || ((7 != (1/0)) ? (\"a\" != \"ab\") : (5 < 1.5))) || (((\"b\" == (10).toString()) && (-4 < 1)) || (((2).toString() != \"1\") && (\"a\" != \"\"))));","ts":true}
+{"src":"return (((true && (\"1\" != \"ab\")) && ((-4 >= 2.5) || (\"1\" == \"ab\"))) || ((2).toString() == (\"b\" + (-1).toString())));","ts":false}
+{"src":"return -(0.25);","ts":-0.25}
+{"src":"return 5;","ts":5}
+{"src":"return (((true && (-7 <= -5)) && ((1 <= 1) || (-1.5 >= 0))) ? ((\"a\" != \"b\") ? (false || true) : ((10 > -0.75) ? (8 >= 3) : (3 < -2))) : true);","ts":true}
+{"src":"return ((((1/0) / 3) % ((1/0) + -0.5)) <= (-10 << -7));","ts":false}
+{"src":"return (({a: 1} + \"\") % null);","ts":{"error":"TypeMismatch"}}
+{"src":"return (((\"\" + \"a\") == \"ab\") ? ((\"\" + \"ab\") == (\"ab\" + \"1\")) : ((\"a\" + \"ab\") == (\"ab\" + (-6).toString())));","ts":false}
+{"src":"return ((((1/0) / -1) | (6 | -1.25)) >= (((1/0) + -2) * (-6 << 4)));","ts":true}
+{"src":"return ((\"\" + \"b\") + (((1/0)).toString() + (-4).toString()));","ts":"bInfinity-4"}
+{"src":"return \"a\";","ts":"a"}
+{"src":"return 2;","ts":2}
+{"src":"return (null ?? (false == 8));","ts":false}
+{"src":"return ((-9 & 1.5) < ((-4 & 7) - (-0.5 ^ 0.5)));","ts":true}
+{"src":"return ((!false || !false) || (((-0.75 != 6) ? (2 == 0) : (5 == 0)) && ((2 < 0) ? (6 < 0) : (-9 <= 3))));","ts":true}
+{"src":"return ((((0/0) / 1.75) >> 2) ^ 10);","ts":10}
+{"src":"return ((((2).toString() + \"a\") + \"\") + ((1).toString() + \"1\"));","ts":"2a11"}
+{"src":"return 5;","ts":5}
+{"src":"return \"ab\";","ts":"ab"}
+{"src":"return -0.5;","ts":-0.5}
+{"src":"return -0.75;","ts":-0.75}
+{"src":"return true;","ts":true}
+{"src":"return (!((\"ab\" == \"a\") || true) || (!(\"\" == \"абв\") ? (true || (-5 <= -1)) : (false || true)));","ts":true}
+{"src":"return (0 >> (1.75 | -(-2)));","ts":0}
+{"src":"return (-3 * ((2 & -10) & -5));","ts":-6}
+{"src":"return (((4 | (0/0)) >> (0 - 1.25)) - (-(-8) | -1));","ts":1}
+{"src":"return (((3 << 6) / (1 % -10))).toString();","ts":"192"}
+{"src":"return [1];","ts":[1]}
+{"src":"return (5 + 0);","ts":5}
+{"src":"return (((-1.5 + -2) % 7) + (7 / 0));","ts":"Infinity"}
+{"src":"return (9 * ({a: 1} > 3));","ts":{"error":"TypeMismatch"}}
+{"src":"return (-4 - -2);","ts":-2}
+{"src":"return (((-6 & -8) >> (-2 ^ 1.5))).toString();","ts":"-1"}
+{"src":"return (-1 != -0.5);","ts":true}
+{"src":"return 0;","ts":0}
+{"src":"return (0/0);","ts":"NaN"}
+{"src":"return \"\";","ts":""}
+{"src":"return ((-(-2) - 0.25) >= (-(10) / -6));","ts":true}
+{"src":"return ((\"абв\" + (\"абв\" + \"\")) + \"a\");","ts":"абвабвa"}
+{"src":"return (((\"b\" + \"1\") == (\"1\" + (-2).toString())) ? ((-1.5 & 7) != (8 / 1)) : (((\"ab\" == \"\") && true) || ((-4 == -5) || (\"\" == (-6).toString()))));","ts":false}
+{"src":"return null;","ts":null}
+{"src":"return ((1).toString() + \"1\");","ts":"11"}
+{"src":"return -2;","ts":-2}
+{"src":"return -0.75;","ts":-0.75}
+{"src":"return -(-1.25);","ts":1.25}
+{"src":"return ((\"a\" > \"\") * [1]);","ts":{"error":"TypeMismatch"}}
+{"src":"return -((0.5 ^ (-2.5 | -2.5)));","ts":2}
+{"src":"return ((\"a\" > null) != true);","ts":{"error":"TypeMismatch"}}
+{"src":"return true;","ts":true}
+{"src":"return (((1 << -2.5)).toString() == (((2).toString() + \"b\") + \"\"));","ts":false}
+{"src":"return 1;","ts":1}
+{"src":"return !(((-8 > 1) && ((1).toString() != \"a\")) && true);","ts":true}
+{"src":"return (7 >> 2);","ts":1}
+{"src":"return (((-3 % 8) >> (5 | -4)) * ((-9 / 0.25) - (-3 % -2.25)));","ts":35.25}
+{"src":"return -(-((1.5 - (1/0))));","ts":"-Infinity"}
+{"src":"return true;","ts":true}
+{"src":"return ((false / true) ?? ([1] / false));","ts":{"error":"TypeMismatch"}}
+{"src":"return (false + ({a: 1} / {a: 1}));","ts":{"error":"TypeMismatch"}}
+{"src":"return (((\"\" + \"\") + (\"ab\" + ((1/0)).toString())) + ((1).toString() + ((3).toString() + \"абв\")));","ts":"abInfinity13абв"}
+{"src":"return ((((-9 < -3) ? (-5 <= 7) : true) || (false || (-9 != (0/0)))) && ((false && (\"b\" == (10).toString())) || (0.25 > 1)));","ts":false}
+{"src":"return (((-9 < -9) ? (\"1\" != (8).toString()) : ((\"\" == \"\") && true)) || ((6 >= -5) && (((-2.5).toString() == \"1\") && (9 < 4))));","ts":true}
+{"src":"return (3 % ((-3 | -6) & (-10 + (1/0))));","ts":"NaN"}
+{"src":"return ((-1.25 & (1/0)) >> (1.25 % (-8 + -2)));","ts":0}
+{"src":"return (!((1 >= 0.75) || true) || (((-2 != 2) && false) && (false || true)));","ts":false}
+{"src":"return ({a: 1} ?? null);","ts":"<object>"}
+{"src":"return (null * null);","ts":{"error":"TypeMismatch"}}
+{"src":"return (((0 / -1) << (0/0)) % ((5 - 6) ^ -(-2)));","ts":0}
+{"src":"return (1 + (6 | (0/0)));","ts":7}
+{"src":"return ((-0.25 >= 2) && ((((0/0) >= 1.75) ? (\"1\" == (-0.5).toString()) : (1 == 0.75)) ? true : ((-7 >= (0/0)) && (\"ab\" == \"a\"))));","ts":false}
+{"src":"return (\"\" + ((2).toString() + \"ab\"));","ts":"2ab"}
+{"src":"return !(true && !false);","ts":false}
+{"src":"return ((((\"b\" != ((0/0)).toString()) && (\"ab\" != \"a\")) && ((2 >= 0) && true)) || ((false && true) ? (-1.5 <= 1) : ((1 == -8) && (6 == (1/0)))));","ts":true}
+{"src":"return ((true > [1]) || -7);","ts":{"error":"TypeMismatch"}}
+{"src":"return \"1\";","ts":"1"}
+{"src":"return \"\";","ts":""}
+{"src":"return (((0 >> -3)).toString() + ((\"b\" + \"b\") + (\"a\" + \"ab\")));","ts":"0bbaab"}
+{"src":"return (!((-1.5 == -1) && (\"абв\" != \"абв\")) || (((0 < -2) || (\"b\" == \"b\")) || !((1/0) >= -1)));","ts":true}
+{"src":"return (\"a\" / \"\");","ts":{"error":"TypeMismatch"}}
+{"src":"return !true;","ts":false}
+{"src":"return (\"абв\" + \"ab\");","ts":"абвab"}
+{"src":"return ((\"a\" - -10) || [1]);","ts":{"error":"TypeMismatch"}}
+{"src":"return -1.25;","ts":-1.25}
+{"src":"return 6;","ts":6}
+{"src":"return (\"a\" == \"a\");","ts":true}
+{"src":"return null;","ts":null}
+{"src":"return 5;","ts":5}
+{"src":"return (((5 << 9) & -0.5) / ((4 ^ -9) << -2));","ts":0}
+{"src":"return \"1\";","ts":"1"}
+{"src":"return ((!(1 == -5) ? (true ? (\"абв\" == \"ab\") : (\"1\" == \"абв\")) : (((2).toString() != \"a\") ? (\"абв\" != (5).toString()) : false)) ? ((\"a\" == \"абв\") || (((1/0) == -6) && true)) : (!(\"\" == \"абв\") && ((0 <= -10) && (-4 <= -0.75))));","ts":false}
+{"src":"return !!(((1).toString() != (-1.25).toString()) && (\"b\" == (1).toString()));","ts":false}
+{"src":"return (({a: 1} - {a: 1}) != ([1] % false));","ts":{"error":"TypeMismatch"}}
+{"src":"return !false;","ts":true}
+{"src":"return ((((1).toString() + \"b\") + (\"абв\" + \"\")) + (-6).toString());","ts":"1bабв-6"}
+{"src":"return ((false * {a: 1}) ?? [1]);","ts":{"error":"TypeMismatch"}}
+{"src":"return \"абв\";","ts":"абв"}
+{"src":"return (-0.25 - 0);","ts":-0.25}
+{"src":"return -2;","ts":-2}
+{"src":"return (!(\"ab\" == \"a\") && ((true && false) && (false || (-1 != 3))));","ts":false}
+{"src":"return (\"\" + \"ab\");","ts":"ab"}
+{"src":"return \"\";","ts":""}
+{"src":"return ((((6).toString() + \"\") + (\"b\" + \"абв\")) + ((\"1\" + \"\") + ((2.5).toString() + \"ab\")));","ts":"6bабв12.5ab"}
+{"src":"return !(((3 < 1) && ((9).toString() == \"a\")) || ((2 == -1.25) || (2 < 3)));","ts":false}
+{"src":"return ((((2.25 > (1/0)) || false) && (-1.75 < -8)) || true);","ts":true}
+{"src":"return {a: 1};","ts":"<object>"}
+{"src":"return !false;","ts":true}
+{"src":"return -1;","ts":-1}
+{"src":"return (((-10 | -4) < (0.75 - 2)) && (((3 <= -1) || (8 >= 4)) || (false && (-4 > -4))));","ts":true}
+{"src":"return !false;","ts":true}
+{"src":"return 1;","ts":1}
+{"src":"return -((-((0/0)) / (5 ^ 1)));","ts":"NaN"}
+{"src":"return (((\"\" + \"a\") + ((0.25).toString() + \"1\")) == (((-1.25).toString() + (-8).toString()) + (2.25).toString()));","ts":false}
+{"src":"return (-2 != ((7 >> 4) % 5));","ts":true}
+{"src":"return ((-4 % (10 - -5)) + -1);","ts":-5}
+{"src":"return (([1] ?? true) ?? (false * null));","ts":[1]}
+{"src":"return 0;","ts":0}
+{"src":"return 1;","ts":1}
+{"src":"return !(false || ((\"b\" != (-10).toString()) || (\"абв\" != \"a\")));","ts":false}
+{"src":"return 5;","ts":5}
+{"src":"return (\"a\" && (\"a\" != [1]));","ts":{"error":"NotBoolean"}}
+{"src":"return (null > (\"a\" && {a: 1}));","ts":{"error":"NotBoolean"}}
+{"src":"return \"абв\";","ts":"абв"}
+{"src":"return ((((\"абв\" == \"абв\") && false) && (true && (8 < 0))) ? ((10 / -4) < (-10 * -7)) : ((\"\" + \"абв\") != (\"b\" + (-7).toString())));","ts":true}
+{"src":"return -4;","ts":-4}
+{"src":"return (((-8 / -1.75) | -9) << ((2 % 3) - (3 & 8)));","ts":-36}
+{"src":"return (((1.5).toString() + (\"1\" + \"ab\")) + ((\"b\" + \"абв\") + (-3).toString()));","ts":"1.51abbабв-3"}
+{"src":"return ((((0 <= 0) || true) || ((-9 <= -1) ? (3 == -7) : (1.5 > 1))) && (false && !(\"b\" != (-5).toString())));","ts":false}
+{"src":"return (\"абв\" + ((\"ab\" + (-1.5).toString()) + (\"1\" + \"b\")));","ts":"абвab-1.51b"}
+{"src":"return ((\"\" * \"\") == null);","ts":{"error":"TypeMismatch"}}
+{"src":"return (true + (false != true));","ts":{"error":"TypeMismatch"}}
+{"src":"return -9;","ts":-9}
+{"src":"return \"a\";","ts":"a"}
+{"src":"return \"1\";","ts":"1"}
+{"src":"return (!(true || (-5 < -4)) && (((0/0) == 7) || !(-8 != -10)));","ts":false}
+{"src":"return 1;","ts":1}
+{"src":"return ((\"a\" && \"\") && (\"a\" > null));","ts":{"error":"NotBoolean"}}
+{"src":"return 9;","ts":9}
+{"src":"return -((-10 / 1));","ts":10}
+{"src":"return (((\"a\" + (-2).toString()) + (\"1\" + \"b\")) == ((\"b\" + \"абв\") + \"a\"));","ts":false}
+{"src":"return (((true && true) ? (((-6).toString() == \"ab\") ? ((-0.5).toString() == \"\") : (10 > 0)) : !(1 <= 0)) || false);","ts":true}
+{"src":"return ((\"\" - true) % (null == null));","ts":{"error":"TypeMismatch"}}
+{"src":"return (((true && (2 > -1)) ? (false && (\"\" == \"ab\")) : false) && ((true && false) || ((-10 == 7) ? true : false)));","ts":false}
+{"src":"return (((-0.5).toString() + \"абв\") + (\"b\" + (\"a\" + \"ab\")));","ts":"-0.5абвbaab"}
+{"src":"return -0.5;","ts":-0.5}
+{"src":"return \"\";","ts":""}
+{"src":"return !(false && false);","ts":true}
+{"src":"return ((1).toString() + (((1).toString() + (9).toString()) + (\"1\" + (-7).toString())));","ts":"1191-7"}
+{"src":"return ((((-7).toString() + (1).toString()) + (-3).toString()) + (\"абв\" + (\"a\" + \"b\")));","ts":"-71-3абвab"}
+{"src":"return 0;","ts":0}
+{"src":"return (\"a\" && null);","ts":{"error":"NotBoolean"}}
+{"src":"return (false || (true && ((-0.5 < 5) && (5 <= 8))));","ts":true}
+{"src":"return (((\"1\" != \"b\") && (\"a\" != (1).toString())) || ((2 > -1.75) ? ((-5 < 1) || (5 == 1)) : ((8 > 9) && (\"абв\" == (2.5).toString()))));","ts":true}
+{"src":"return (([1] != [1]) / \"\");","ts":{"error":"TypeMismatch"}}
+{"src":"return (((\"1\" + \"\") + (\"a\" + \"\")) + ((\"1\" + \"b\") + \"1\"));","ts":"1a1b1"}
+{"src":"return (4 == ((-2 >> -9) - -1.75));","ts":false}
+{"src":"return (([1] || \"a\") && (null ?? null));","ts":{"error":"NotBoolean"}}
+{"src":"return (([1] && true) - \"a\");","ts":{"error":"NotBoolean"}}
+{"src":"return !false;","ts":true}
+{"src":"return (0/0);","ts":"NaN"}
+{"src":"return (-((1/0)) << ((1.25 - 10) | (1.5 + (1/0))));","ts":0}
+{"src":"return !(((9 < 0) || (-3 > 7)) || ((\"1\" == \"b\") || (((0/0)).toString() != \"ab\")));","ts":false}
+{"src":"return (0/0);","ts":"NaN"}
+{"src":"return !((\"a\" != \"ab\") || (true && ((0/0) == -2)));","ts":false}
+{"src":"return {a: 1};","ts":"<object>"}
+{"src":"return (-2.25 + (-1.75 * (-2 % -0.25)));","ts":-2.25}
+{"src":"return !((false ? true : (7 != 1)) || ((-1 <= -9) && ((0/0) > (0/0))));","ts":false}
+{"src":"return (\"a\" + ((\"1\" + \"1\") + (\"\" + \"a\")));","ts":"a11a"}
+{"src":"return 1.75;","ts":1.75}
+{"src":"return ((\"a\" > \"\") > (\"a\" + [1]));","ts":{"error":"TypeMismatch"}}
+{"src":"return (-1 * -7);","ts":7}
+{"src":"return false;","ts":false}
+{"src":"return (((\"абв\" + \"b\") + (5).toString()) != \"1\");","ts":true}
+{"src":"return ((((10).toString() + (-5).toString()) + (\"абв\" + \"b\")) + ((\"a\" + \"ab\") + (\"1\" + \"b\")));","ts":"10-5абвbaab1b"}
+{"src":"return (((-2 & 0.75) ^ (10 & -7)) * -0.5);","ts":-4}
+{"src":"return ((-5 & -(1)) ^ -9);","ts":12}
+{"src":"return ((!((0).toString() == \"1\") && ((4 != 1) && false)) || !((9 != -10) && (1 == -3)));","ts":true}
+{"src":"return ((!false || ((1).toString() == ((1/0)).toString())) || ((((0/0) <= -2) && (\"b\" != \"1\")) ? ((6 == -2) && (10 <= 2)) : (true && (\"b\" == \"b\"))));","ts":true}
+{"src":"return (-((-6 / 1)) | (3 + (8 ^ (1/0))));","ts":15}
+{"src":"return (((0 ^ 9) << 0) | -7);","ts":-7}
+{"src":"return \"a\";","ts":"a"}
+{"src":"return (((2 + 4) / (-7 * 3)) & ((-5 / 1) * 9));","ts":0}
+{"src":"return ((7 + false) * \"a\");","ts":{"error":"TypeMismatch"}}
+{"src":"return (((\"a\" + (1).toString()) == ((-1).toString() + \"a\")) || (((\"b\" != (-9).toString()) && (\"1\" != (-10).toString())) || ((0/0) != 3)));","ts":true}
+{"src":"return ((-((0/0))).toString() + \"ab\");","ts":"NaNab"}
+{"src":"return 1.25;","ts":1.25}
+{"src":"return ((((1).toString() + \"абв\") == (\"a\" + (-4).toString())) && ((((2.5).toString() == \"b\") || ((-8).toString() != \"a\")) || ((\"a\" == \"\") ? false : (1 < (1/0)))));","ts":false}
+{"src":"return 5;","ts":5}
+{"src":"return ((0).toString() + \"b\");","ts":"0b"}
+{"src":"return (0/0);","ts":"NaN"}
+{"src":"return \"\";","ts":""}
+{"src":"return (((\"b\" + \"1\") + \"абв\") + \"ab\");","ts":"b1абвab"}
+{"src":"return ((null == \"a\") / (9 != false));","ts":{"error":"TypeMismatch"}}
+{"src":"return ((((7).toString() + \"абв\") + (\"абв\" + (-1.5).toString())) == \"1\");","ts":false}
+{"src":"return (true + (-2 || \"a\"));","ts":{"error":"NotBoolean"}}
+{"src":"return (false - ({a: 1} * \"a\"));","ts":{"error":"TypeMismatch"}}
+{"src":"return (((true && (3 <= 0)) && (\"b\" != (1.5).toString())) ? false : (-(-1.75) > -4));","ts":true}
+{"src":"return (\"b\" + ((\"абв\" + \"\") + ((-0.5).toString() + \"ab\")));","ts":"bабв-0.5ab"}
+{"src":"return (\"абв\" != \"абв\");","ts":false}
+{"src":"return ((-10 || 4) + (false % \"\"));","ts":{"error":"NotBoolean"}}
+{"src":"return (((\"b\" == (0).toString()) ? (false && (-2 < 6)) : (1 > 8)) || (((1 != -2) ? (\"абв\" == \"1\") : (6 == 9)) || (false && (-2 >= -1.25))));","ts":false}
+{"src":"return ((((1.25 < 1) && (3 > -1)) && true) && (-2.5 <= 2));","ts":false}
+{"src":"return (true || (true || true));","ts":true}
+{"src":"return ((((9 > 7) || ((6).toString() != \"\")) && true) ? ((((1/0) == -8) || (-7 > -1)) && ((4).toString() != \"абв\")) : ((\"\" + (1.25).toString()) == ((1/0)).toString()));","ts":false}
+{"src":"return ((false || !true) || ((\"b\" != (-1.25).toString()) && (1.5 != -3)));","ts":true}
+{"src":"return -3;","ts":-3}
+{"src":"return (-7 - 1.5);","ts":-8.5}
+{"src":"return ((\"\" != \"a\") && ((((-5).toString() == (9).toString()) || (0 != -2)) && !false));","ts":true}
+{"src":"return ({a: 1} ?? \"a\");","ts":"<object>"}
+{"src":"return \"b\";","ts":"b"}
+{"src":"return 8;","ts":8}
+{"src":"return \"\";","ts":""}
+{"src":"return ((((\"1\" != \"1\") || (4 < -1)) ? !(7 >= 1) : ((1.75 > 1) && (0.25 < (1/0)))) && (true || (0 != 1)));","ts":true}
+{"src":"return (((((1.75).toString() != \"b\") || false) ? ((\"абв\" != \"1\") || (6 != 1)) : ((0 < 8) || true)) || !((-7).toString() != \"ab\"));","ts":true}
+{"src":"return ((((0 < 5) && (\"a\" != \"1\")) ? ((\"ab\" == (5).toString()) && true) : (-5 <= 10)) && (((\"1\" != \"a\") || (\"a\" == \"1\")) || ((-1.75 < -0.75) || (\"b\" != \"\"))));","ts":false}
+{"src":"return (((0 * 8) + ((0/0) | -4)) * ((7 + 4) << ((1/0) ^ -1)));","ts":-94489280512}
+{"src":"return (((false ? false : (\"1\" != \"ab\")) && ((-3 < -6) || (\"абв\" != \"b\"))) && false);","ts":false}
+{"src":"return (1.5 <= (-6 - 0));","ts":false}
+{"src":"return (((true && (1 <= -5)) ? ((\"1\" != \"абв\") || true) : ((\"\" != \"1\") || false)) || ((true && false) && ((4 >= -1) && false)));","ts":true}
+{"src":"return ((\"\" > {a: 1}) ?? (null > \"\"));","ts":{"error":"TypeMismatch"}}
+{"src":"return \"\";","ts":""}
+{"src":"return (\"a\" == (((-1.25).toString() + ((0/0)).toString()) + (\"a\" + \"b\")));","ts":false}
+{"src":"return (((0 >> 8) > -9) ? ((\"\" == \"b\") ? (((-9).toString() != \"b\") && false) : (((9).toString() == \"ab\") && (-6 > 10))) : !((10).toString() == \"ab\"));","ts":false}
+{"src":"return (((-2 + 0) % ((0/0) * 2)) | ((-1 ^ 2) << (6 << (1/0))));","ts":-192}
+{"src":"return (((3).toString() + ((-9).toString() + (8).toString())) + (((1/0)).toString() + (-1).toString()));","ts":"3-98Infinity-1"}
+{"src":"return (((0 - 0.75) % (-8 + -10)) ^ ((1 | -10) >> (4 >> -8)));","ts":-9}
+{"src":"return (true && ((true || ((-1.25).toString() == \"b\")) && ((5 <= (1/0)) && ((-6).toString() != \"\"))));","ts":true}
+{"src":"return -5;","ts":-5}
+{"src":"return ((0/0) | 9);","ts":9}
+{"src":"return 1.5;","ts":1.5}
+{"src":"return false;","ts":false}
+{"src":"return (((-2.25 >> -3) & (-7 % -6)) / (9 % (1.75 + -9)));","ts":-0.5714285714285714}
+{"src":"return ((false / null) && (false - false));","ts":{"error":"TypeMismatch"}}
+{"src":"return -10;","ts":-10}
+{"src":"return !(((\"ab\" != \"\") || ((0/0) > -5)) ? ((\"абв\" == (2).toString()) && ((1/0) <= 4)) : (2.25 == 0));","ts":true}
+{"src":"return (4).toString();","ts":"4"}
+{"src":"return (-10 / (9 - -(1)));","ts":-1}
+{"src":"return \"ab\";","ts":"ab"}
+{"src":"return 2;","ts":2}
+{"src":"return !(((-0.75 == 10) && false) || (true && (-1.5 >= -1)));","ts":true}
+{"src":"return (-(8) >= (-(0) % (-4 / -2)));","ts":false}
+{"src":"return \"\";","ts":""}
+{"src":"return (!(true && false) && ((\"абв\" + \"b\") != ((5).toString() + (2).toString())));","ts":true}
+{"src":"return \"абв\";","ts":"абв"}
+{"src":"return (((\"ab\" + \"b\") + (\"абв\" + ((1/0)).toString())) + ((\"1\" + \"абв\") + (\"b\" + \"a\")));","ts":"abbабвInfinity1абвba"}
+{"src":"return (0 > -1);","ts":true}
+{"src":"return !false;","ts":true}
+{"src":"return ((\"\" / [1]) % (-7 % [1]));","ts":{"error":"TypeMismatch"}}
+{"src":"return ((true % \"\") ?? [1]);","ts":{"error":"TypeMismatch"}}
+{"src":"return (((-2 & 2.5) & (-9 << -7)) - ((5 / 2) + (-6 ^ 0)));","ts":3.5}
+{"src":"return ((\"абв\" + \"\") + ((\"a\" + (0).toString()) + ((0/0)).toString()));","ts":"абвa0NaN"}
+{"src":"return (8 >> ((-10 / 0) ^ -2.25));","ts":0}
+{"src":"return ((-0.25 != (7 * -5)) ? (((-3 != -4) || false) ? !(\"ab\" == \"1\") : (true && ((1/0) < 10))) : false);","ts":true}
+{"src":"return (\"a\" + \"b\");","ts":"ab"}
+{"src":"return ((10 / (0 << 9)) / ((0 / 8) ^ -6));","ts":"-Infinity"}
+{"src":"return ((!(10 == 0) || (1 <= -2)) && !(false || (\"a\" != (-9).toString())));","ts":false}
+{"src":"return ((((5 > -5) && (\"b\" != (2).toString())) ? (6 <= (1/0)) : false) && true);","ts":true}
+{"src":"return ((!(\"b\" != (-10).toString()) ? (true && (\"\" == \"b\")) : ((-8 >= -5) || false)) || ((true && (0 <= -2)) && (2.25 <= 8)));","ts":false}
+{"src":"return ((-2 / (3 ^ 1)) >> 10);","ts":-1}
+{"src":"return true;","ts":true}
+{"src":"return (0/0);","ts":"NaN"}
+{"src":"return (1.25 << -0.5);","ts":1}
+{"src":"return (((-0.75 / 1) + -2) << ((0 | 3) & 9));","ts":-4}
+{"src":"return (((-0.5 << -2.5) >> 0) % 0);","ts":"NaN"}
+{"src":"return !false;","ts":true}
+{"src":"return ((\"b\" + \"1\") + (((-0.25).toString() + \"a\") + \"\"));","ts":"b1-0.25a"}
+{"src":"return (((true && ((1/0) > 1)) || true) || ((false ? false : (-1.5 != 0)) && ((\"ab\" != \"1\") || (-2 <= 0))));","ts":true}
+{"src":"return ((\"a\" < \"\") < true);","ts":{"error":"TypeMismatch"}}
+{"src":"return -2.5;","ts":-2.5}
+{"src":"return -5;","ts":-5}
+{"src":"return \"a\";","ts":"a"}
+{"src":"return true;","ts":true}
+{"src":"return ((-2.25 | -(2)) | 0);","ts":-2}
+{"src":"return (((6 ^ 0.25) ^ (1.75 >> -7)) & -(5));","ts":2}
+{"src":"return (((0 * 2.5) % (-6 / 0)) | ((0/0) - -2));","ts":0}
+{"src":"return {a: 1};","ts":"<object>"}
+{"src":"return (((6 ^ 10) | (-1.5 ^ -6)) * (-7 ^ -(-6)));","ts":-13}
+{"src":"return (((\"b\" + (2).toString()) + \"1\") + ((\"\" + (0.5).toString()) + ((-0.5).toString() + \"абв\")));","ts":"b210.5-0.5абв"}
+{"src":"return ((-2.5 - (-7 ^ 0)) * -((3 % 0)));","ts":"NaN"}
+{"src":"return (((1.5 * 0) % 10) | -10);","ts":-10}
+{"src":"return -1.75;","ts":-1.75}
+{"src":"return (\"b\" != (\"ab\" + ((-4).toString() + \"1\")));","ts":true}
+{"src":"return ((\"b\" + \"a\") + (0).toString());","ts":"ba0"}
+{"src":"return ((\"\" - true) * {a: 1});","ts":{"error":"TypeMismatch"}}
+{"src":"return (true || ((\"ab\" == (-5).toString()) || (true || ((1.75).toString() != \"ab\"))));","ts":true}
+{"src":"return (((\"абв\" == \"абв\") ? (-1 == 0) : (((-8).toString() == (1).toString()) && true)) || ((true && true) ? !(0 > 0) : ((4 == 0) || (\"b\" != (-8).toString()))));","ts":true}
+{"src":"return true;","ts":true}
+{"src":"return (((2).toString() + \"ab\") + (\"абв\" + (\"a\" + \"a\")));","ts":"2abабвaa"}
+{"src":"return -8;","ts":-8}
+{"src":"return (((-10 * -2.25) >> -(-1)) / (-(-1) & (0 + 0)));","ts":"Infinity"}
+{"src":"return (((\"b\" + \"a\") + (\"1\" + (-8).toString())) + (\"1\" + (\"b\" + \"ab\")));","ts":"ba1-81bab"}
+{"src":"return (-1.5 - 1);","ts":-2.5}
+{"src":"return {a: 1};","ts":"<object>"}
+{"src":"return \"a\";","ts":"a"}
+{"src":"return (\"b\" + ((\"1\" + \"ab\") + ((1.25).toString() + (1).toString())));","ts":"b1ab1.251"}
+{"src":"return (((-1 <= 1) && (\"абв\" != \"1\")) || ((true || true) || true));","ts":true}
+{"src":"return ((-10).toString() == ((5 | -2)).toString());","ts":false}
+{"src":"return (-6 ^ (8 / 4));","ts":-8}
+{"src":"return ((\"\" == \"абв\") && (9 == (1/0)));","ts":false}
+{"src":"return (-(-0.5) * -((-3 * 0.25)));","ts":0.375}
+{"src":"return (!(((2.25).toString() != (2.5).toString()) && (-4 <= -6)) || false);","ts":true}
+{"src":"return (((\"\" + (0).toString()) + \"\") + (((1).toString() + (1).toString()) + \"\"));","ts":"011"}
+{"src":"return \"b\";","ts":"b"}
+{"src":"return -7;","ts":-7}
+{"src":"return \"абв\";","ts":"абв"}
+{"src":"return -(((-2 & -1.25) / -(-2)));","ts":1}
+{"src":"return (((-2 >> -2.5) % -7) + ((1/0) ^ -7));","ts":-8}
+{"src":"return ((1).toString() + \"ab\");","ts":"1ab"}
+{"src":"return (-5 & ((5 % -4) + (2 / 4)));","ts":1}
+{"src":"return (-3 | ((9 + -6) >> ((0/0) - 10)));","ts":-1}
+{"src":"return (((\"b\" + \"b\") + (\"абв\" + \"\")) + \"a\");","ts":"bbабвa"}
+{"src":"return (0/0);","ts":"NaN"}
+{"src":"return ((((\"абв\" == (-6).toString()) && ((-2.25).toString() == (-7).toString())) ? (\"1\" != (2).toString()) : ((0.75 <= 10) || true)) && ((2.25).toString() != \"a\"));","ts":true}
+{"src":"return (0.5).toString();","ts":"0.5"}
+{"src":"return ((true + \"a\") < ({a: 1} != null));","ts":{"error":"TypeMismatch"}}
+{"src":"return -8;","ts":-8}
+{"src":"return (((-9 << 3) & (1 >> -10)) + (1 - -(1)));","ts":2}
+{"src":"return \"\";","ts":""}
+{"src":"return ((((9 == (1/0)) ? true : (-1 >= 4)) && true) ? (-2 < (5 - 1)) : ((((6).toString() != \"абв\") || (-3 <= 0.5)) || ((0.75 >= (1/0)) || (-4 == 0))));","ts":true}
+{"src":"return 6;","ts":6}
+{"src":"return (((-0.5).toString() + \"\") + \"a\");","ts":"-0.5a"}
+{"src":"return ((((5).toString() + (2).toString()) + ((-7).toString() + (0).toString())) + (\"\" + (\"\" + \"ab\")));","ts":"52-70ab"}
+{"src":"return ((\"\" > [1]) ?? ({a: 1} / {a: 1}));","ts":{"error":"TypeMismatch"}}
+{"src":"return ((-1 * -3) + (false < \"\"));","ts":{"error":"TypeMismatch"}}
+{"src":"return ((-(0) - (-8 >> 1)) << (2 % (0.5 << (0/0))));","ts":4}
+{"src":"return -9;","ts":-9}
+{"src":"return (-2).toString();","ts":"-2"}
+{"src":"return (!((-7 == 2) || false) && ((false ? (\"\" != \"a\") : (-8 == -4)) || ((1 <= 3) && (-9 <= 1))));","ts":true}
+{"src":"return -9;","ts":-9}
+{"src":"return ((((0).toString() + \"a\") != (\"a\" + ((1/0)).toString())) ? ((((1).toString() == (2).toString()) || (0 < 10)) && !false) : (!(\"\" != \"b\") && true));","ts":true}
+{"src":"return [1];","ts":[1]}
+{"src":"return ((((6 >= -7) && ((0/0) != (0/0))) && (((6).toString() != \"\") ? (7 != -2) : (\"\" != \"\"))) && (((\"абв\" != \"ab\") && true) && ((-3 <= 3) && (-1 <= 2.25))));","ts":true}
+{"src":"return (\"\" || (\"a\" + \"a\"));","ts":{"error":"NotBoolean"}}
+{"src":"return (-7 - -((3 - -10)));","ts":6}
+{"src":"return ((0.75 % ((0/0) ^ -0.25)) + -6);","ts":"NaN"}
+{"src":"return 1.5;","ts":1.5}
+{"src":"return (\"b\" + \"1\");","ts":"b1"}
+{"src":"return (({a: 1} - 2) == (\"a\" / true));","ts":{"error":"TypeMismatch"}}
+{"src":"return (-((2.5 >> -2)) / ((-5 + 0) * -4));","ts":0}
+{"src":"return ((true * true) != (true == {a: 1}));","ts":{"error":"TypeMismatch"}}
+{"src":"return (0 > (-(0) + 0.5));","ts":false}
+{"src":"return !((-5 | (1/0)) <= 1);","ts":false}
+{"src":"return \"b\";","ts":"b"}
+{"src":"return (((-9 >= 2.25) || !(-1.5 >= -0.25)) || ((false && (\"ab\" != \"1\")) ? ((6 <= -5) && true) : ((-8 > 8) || (1.25 > -10))));","ts":true}
+{"src":"return (1 >> (-9 | (5 >> -1.75)));","ts":0}
+{"src":"return (1 ^ -0.5);","ts":1}
+{"src":"return (\"\" - [1]);","ts":{"error":"TypeMismatch"}}
+{"src":"return ((0/0) * -(-(2)));","ts":"NaN"}
+{"src":"return \"\";","ts":""}
+{"src":"return (((false || (-2 != 0)) && ((1).toString() != \"b\")) ? (((-2).toString() + (-2).toString()) != \"ab\") : (((0 != 1) && false) ? ((8 != 10) || (10 >= 10)) : (false && (10 != -6))));","ts":true}
+{"src":"return -1;","ts":-1}
+{"src":"return \"b\";","ts":"b"}
+{"src":"return !(!((3).toString() == \"b\") || (true || (0.25 < -9)));","ts":false}
+{"src":"return ({a: 1} ?? null);","ts":"<object>"}
+{"src":"return (((\"b\" + \"a\") + (\"\" + (1).toString())) + (\"1\" + (\"\" + (-2).toString())));","ts":"ba11-2"}
+{"src":"return (((\"ab\" + (-3).toString()) == (\"b\" + (1).toString())) && (((1 != -8) || (\"1\" != \"a\")) ? (false && (\"абв\" == \"\")) : (true && (-10 == 9))));","ts":false}
+{"src":"return 10;","ts":10}
+{"src":"return ((false && false) || ([1] != null));","ts":true}
+{"src":"return ((((0).toString() + (2).toString()) + (\"абв\" + \"ab\")) + (\"1\" + ((-10).toString() + \"\")));","ts":"02абвab1-10"}
+{"src":"return (-((0 << 7)) - (10 % (3 >> -1)));","ts":"NaN"}
+{"src":"return -4;","ts":-4}
+{"src":"return (((1 < (0/0)) ? ((0 < 8) || (-5 >= 9)) : (\"b\" == \"\")) || false);","ts":false}
+{"src":"return ((2.5 % -1) + (-3 >> (10 % -1)));","ts":-2.5}
+{"src":"return (-10 + ((-1 >> -8) ^ (10 << -3)));","ts":-5368709131}
+{"src":"return (\"b\" + (\"ab\" + (\"абв\" + \"\")));","ts":"babабв"}
+{"src":"return !(2 >= -3);","ts":false}
+{"src":"return 1.25;","ts":1.25}
+{"src":"return (!((((0/0)).toString() != \"\") && false) && ((-10 < 4) && (-7 <= (0/0))));","ts":false}
+{"src":"return (((\"1\" + \"a\") + (\"a\" + (-1).toString())) + (\"абв\" + \"b\"));","ts":"1aa-1абвb"}
+{"src":"return \"\";","ts":""}
+{"src":"return \"\";","ts":""}
+{"src":"return (((true || (8 < 8)) && ((2.25 != 0) || (5 <= 2))) || ((-1 << 4) <= (-10 % -4)));","ts":true}
+{"src":"return ((-1 - (1/0)) | 0);","ts":0}
+{"src":"return ((false && ((\"1\" != \"абв\") || (-4 > 3))) && (false || ((\"b\" != \"\") || (\"b\" == \"b\"))));","ts":false}
+{"src":"return ((2 - 6) | (-2 % ((0/0) & -1)));","ts":-4}
+{"src":"return (((\"a\" + \"1\") + (\"1\" + \"\")) + \"1\");","ts":"a111"}
+{"src":"return ((((-6 != 0) ? (-4 > 0.25) : ((1/0) > 9)) || (\"абв\" != \"a\")) && (!(-4 < 5) && false));","ts":false}
+{"src":"return (\"\" - (null || \"a\"));","ts":{"error":"NotBoolean"}}
+{"src":"return 10;","ts":10}
+{"src":"return false;","ts":false}
+{"src":"return true;","ts":true}
+{"src":"return 2;","ts":2}
+{"src":"return \"\";","ts":""}
+{"src":"return (((-1 - 10) + (0 | 2)) / 1);","ts":-9}
+{"src":"return (((-10 * (0/0)) & -2.25) - ((-1.75 % 0) >> -1.25));","ts":0}
+{"src":"return (-8 >= ((-7 ^ -10) % (0.5 ^ (1/0))));","ts":false}
+{"src":"return (((0 < 0) ? ((-1 == 1) || (\"b\" != \"абв\")) : !((0/0) <= 1.25)) || (true ? (((-2.25).toString() == \"a\") || ((0/0) <= 0)) : (2.25 == 0.75)));","ts":true}
+{"src":"return ((-(0) << 2) * ((-1.5 * 1) >> 6));","ts":0}
+{"src":"return ((\"a\" + \"ab\") + ((\"ab\" + \"b\") + (\"ab\" + \"a\")));","ts":"aababbaba"}
+{"src":"return 3;","ts":3}
+{"src":"return (((((1/0)).toString() != \"b\") || ((-3 > 1) || false)) && ((-6 & (1/0)) > (-2 % 1)));","ts":false}
+{"src":"return ((((9 != 0.25) ? (0 == -4) : (-3 != 1)) && ((-6 >= 1) || true)) && !((0 < 2) || true));","ts":false}
+{"src":"return (true || ([1] / false));","ts":true}
+{"src":"return ((true || (true && (5 > 1.75))) || !((\"\" == \"абв\") || (\"\" != \"ab\")));","ts":true}
+{"src":"return -0.75;","ts":-0.75}
+{"src":"return (\"a\" + (((0).toString() + (-0.75).toString()) + \"ab\"));","ts":"a0-0.75ab"}
+{"src":"return (((\"1\" + \"абв\") + (-6).toString()) + \"\");","ts":"1абв-6"}
+{"src":"return (\"\" == ((\"\" + (1).toString()) + ((1/0)).toString()));","ts":false}
+{"src":"return ([1] / [1]);","ts":{"error":"TypeMismatch"}}
+{"src":"return \"\";","ts":""}
+{"src":"return ((false - \"a\") == \"\");","ts":{"error":"TypeMismatch"}}
+{"src":"return -((-7 % (1/0)));","ts":7}
+{"src":"return (-3 / ((-0.25 << 0) << (1 - 1)));","ts":"-Infinity"}
+{"src":"return true;","ts":true}
+{"src":"return -1;","ts":-1}
+{"src":"return (true ? ((false || true) && (((1/0) >= 1) && false)) : (\"1\" != \"a\"));","ts":false}
+{"src":"return \"абв\";","ts":"абв"}
+{"src":"return (0 < -4);","ts":false}
+{"src":"return ((5 * (-9 - -5)) >> -1.25);","ts":-1}
+{"src":"return ((0.5 >= (8 | 6)) && (!(\"ab\" != \"1\") && ((3 != -0.25) && false)));","ts":false}
+{"src":"return ((\"ab\" + (\"ab\" + (2).toString())) + \"ab\");","ts":"abab2ab"}
+{"src":"return ((((2).toString() + \"\") != \"a\") && ((0 << 0) >= (1.75 >> (0/0))));","ts":false}
+{"src":"return (((\"b\" + \"b\") + (\"ab\" + (0).toString())) == (\"абв\" + \"ab\"));","ts":false}
+{"src":"return (1/0);","ts":"Infinity"}
+{"src":"return (-2.5).toString();","ts":"-2.5"}
+{"src":"return (((-1.75 + 0.25) ^ -9) - (1/0));","ts":"-Infinity"}
+{"src":"return ((0 / (1.25 - 6)) != -3);","ts":true}
+{"src":"return (((7 * 4)).toString() + \"b\");","ts":"28b"}
+{"src":"return (6 - -4);","ts":10}
+{"src":"return \"1\";","ts":"1"}
+{"src":"return (0).toString();","ts":"0"}
+{"src":"return (3 | (-(-0.25) + (1 ^ -10)));","ts":-5}
+{"src":"return ((\"ab\" + (-1).toString()) + ((\"абв\" + \"b\") + (\"\" + \"1\")));","ts":"ab-1абвb1"}
+{"src":"return (!((\"a\" == (-9).toString()) || (\"b\" == \"a\")) || ((((0).toString() == \"абв\") ? false : ((-6).toString() != \"\")) && ((-5 > -8) || (0.25 == 0))));","ts":true}
+{"src":"return (!((1).toString() != \"ab\") || (false || ((1 <= 7) && ((1).toString() != \"\"))));","ts":true}
+{"src":"return true;","ts":true}
+{"src":"return ((((\"1\" != (1).toString()) && (\"b\" != \"1\")) ? ((-9 >= 0) && (2 > -1.75)) : (true || ((2.25).toString() != (10).toString()))) && ((\"b\" == \"1\") && (true && false)));","ts":false}
+{"src":"return (((\"ab\" + \"1\") == (\"a\" + \"b\")) && ((1 == -9) || (\"\" == (2.25).toString())));","ts":false}
+{"src":"return ((-(0) / (-6 % 2)) < -1.75);","ts":false}
+{"src":"return (({a: 1} + {a: 1}) * {a: 1});","ts":{"error":"TypeMismatch"}}
+{"src":"return ((\"1\" != (\"ab\" + (-1).toString())) && true);","ts":true}
+{"src":"return (((1 + 1.25) << (0 % 9)) ^ ((-4 | -5) ^ -(1)));","ts":2}
+{"src":"return false;","ts":false}
+{"src":"return \"ab\";","ts":"ab"}
+{"src":"return (-0.5 % ((-2 & -2) >> (1 + 2.5)));","ts":-0.5}
+{"src":"return (2.5 * (1 / (9 - (0/0))));","ts":"NaN"}
+{"src":"return !((((-2).toString() != ((0/0)).toString()) && (0.5 <= 3)) || !(\"1\" != \"ab\"));","ts":false}
+{"src":"return (((5 | (0/0)) >> (-9 / 6)) % (-8 | ((1/0) & -0.75)));","ts":0}
+{"src":"return (((((-2.5).toString() == (-4).toString()) || true) || (true && (\"b\" != ((1/0)).toString()))) && ((-5 < 1) ? !(\"a\" != \"\") : false));","ts":false}
+{"src":"return [1];","ts":[1]}
+{"src":"return true;","ts":true}
+{"src":"return 9;","ts":9}
+{"src":"return (((4 + 4) > (-10 % 2)) ? ((1.25 ^ 9) > (-2.25 & 10)) : (((-2 < 9) || (-8 == -10)) && !false));","ts":false}
+{"src":"return ((2 >> (-1.75 ^ 2.5)) >> (1 << (-2 << 2.5)));","ts":0}
+{"src":"return (!((0).toString() != \"a\") && (!(-0.75 > -8) && ((-1.25 == (0/0)) && false)));","ts":false}
+{"src":"return (0.5 | (-(1) << (5 + -2)));","ts":-8}
+{"src":"return (-5 ^ ((5 | -6) / 2));","ts":-5}
+{"src":"return 7;","ts":7}
+{"src":"return (((\"ab\" == (-7).toString()) ? (false || true) : ((-8 <= 5) || ((3).toString() != (7).toString()))) ? (!((2).toString() == \"ab\") || ((6 != -2.5) && (2 == (1/0)))) : (((1 == -0.25) || ((0/0) > -3)) || (((-1.5).toString() == \"b\") && (2.5 <= -10))));","ts":true}
+{"src":"return (!(((-4).toString() == ((1/0)).toString()) || false) || (!(\"a\" == \"ab\") || ((\"1\" != \"1\") || true)));","ts":true}
+{"src":"return (((8 + (1/0)) << (-3 >> 0)) / ((-9 >> 10) - -(1)));","ts":"NaN"}
+{"src":"return -(10);","ts":-10}
+{"src":"return ((((\"a\" != \"b\") || (-5 != 8)) || (((6).toString() != \"a\") || (\"b\" != (10).toString()))) && (((-5).toString() == (3).toString()) ? true : (false || (-1 < 0))));","ts":true}
+{"src":"return (((8 / -10) * 0) + -(1));","ts":-1}
+{"src":"return \"абв\";","ts":"абв"}
+{"src":"return ((1 | (1/0)) - -5);","ts":6}
+{"src":"return (((4 | -5)).toString() + ((0).toString() + (\"\" + \"a\")));","ts":"-10a"}
+{"src":"return (((((1/0) == -2) && false) ? !(0 >= 1.5) : (7 < 4)) || (((-7 > 1.75) || ((0).toString() == \"b\")) && ((-8).toString() == \"a\")));","ts":false}
+{"src":"return -5;","ts":-5}
+{"src":"return -3;","ts":-3}
+{"src":"return ((\"a\" + \"\") == ((\"b\" + (7).toString()) + ((1).toString() + \"абв\")));","ts":false}
+{"src":"return (((-1 + 7) * -6) > ((10 >> 0) >> (1 << -6)));","ts":false}
+{"src":"return ((!(-1.5 > -0.25) ? (false || true) : ((((0/0)).toString() != \"a\") || (1 < 0))) && (((9 < -6) || false) || (false || (9 >= 7))));","ts":true}

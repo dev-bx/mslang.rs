@@ -1,0 +1,1 @@
+return [Object.get(JSON.parse('{"user":{"name":"Аня","roles":["admin","user"]}}'), "user.roles.1", "none"), Object.get(JSON.parse('{"a":1}'), "x.y", "fallback"), Object.has(JSON.parse('{"a":{"b":2}}'), "a.b"), JSON.stringify(Object.assign(JSON.parse('{}'), JSON.parse('{"x":1,"y":2}'), JSON.parse('{"y":9,"z":3}'))), JSON.stringify(Object.fromEntries([["k1", 10], ["k2", 20]]))];

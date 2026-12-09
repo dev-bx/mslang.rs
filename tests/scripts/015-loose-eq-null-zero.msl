@@ -1,0 +1,2 @@
+// == без приведения: null равен только null.
+return [null == 0, null == null];

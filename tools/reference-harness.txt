@@ -1,0 +1,102 @@
+import {unwrap} from './_unwrap';
+import {Script as ReferenceScript} from '../src';
+import originalAssert from 'node:assert/strict';
+const errorRecords=new WeakMap();
+const assert=Object.create(originalAssert);
+assert.throws=(fn,expected,...rest)=>originalAssert.throws(()=>{
+    try {fn();}catch(e){if(expected instanceof RegExp && errorRecords.has(e)){errorRecords.get(e).pattern=expected.source;}throw e;}
+},expected,...rest);
+function projection(getters){
+    const values=[];
+    getters.forEach((get,i)=>Object.defineProperty(values,i,{get,enumerable:true}));
+    return values;
+}
+let group;
+function test(name, fn) {
+    group = {name, checks:[]};
+    fn({});
+    globalThis.recordGroup(group);
+}
+
+function recordError(check, error) {
+    errorRecords.set(error,check);check.error=error.getErrorCode();
+    group.checks.push(check);
+    // Сохраняем именно те дополнительные поля ошибки, к которым обращается тест.
+    for(const [method,field] of Object.entries({
+        getRawMessage:'message',getSourceLine:'line',getSourceColumn:'column',
+        getSourceEndLine:'endLine',getSourceEndColumn:'endColumn',toArray:'details'
+    })){
+        const original=error[method].bind(error);
+        error[method]=()=>{const result=original();check[field]=result;return result;};
+    }
+    return error;
+}
+
+function trackContext(ctx,src,mode){
+    const vars=Object.create(null);
+    const store=(key,v)=>{
+        if(['boolean','string','number'].includes(typeof v.value))vars[key]=v.value;
+        else if(v.constructor.name==='StackVariableArray')vars[key]=v.convertToNativeArray();
+        else if(v.constructor.name==='StackVariableObject')vars[key]=Object.fromEntries(
+            Object.entries(v.value).map(([k,value])=>[k,value?.value??value]));
+        else if(v.constructor.name==='FieldsObject')vars[key]={YesNo2:false};
+        else if(v.constructor.name==='TestObject')vars[key]=Object.fromEntries(
+            ['Number1','Number2','Number3'].map(k=>[k,v.getProperty(k).value]));
+    };
+    const register=ctx.registerFunction.bind(ctx);
+    const functions={};
+    ctx.registerFunction=(name,value,replace)=>{
+        register(name,value,replace);
+        if(value.constructor.name==='StackVariableFunction')functions[name]=[];
+        else store(name,value);
+    };
+    const set=ctx.setVariable.bind(ctx);
+    ctx.setVariable=(k,v)=>{store(k,v);return set(k,v);};
+    const run=ctx.exec.bind(ctx);
+    ctx.exec=(...args)=>{
+        const check={src,...(mode==='program'?{}:{mode})};
+        if(Object.keys(vars).length)check.vars={...vars};
+        if(Object.keys(functions).length)check.functions=Object.keys(functions);
+        if(Object.keys(ctx._config).length)check.config={...ctx._config};
+        for(const [name,value] of [['steps',ctx.getLimitExecInstruction()],['ms',ctx.getLimitExecTimeMs()],['bytes',ctx.getLimitAllocBytes()]]){
+            if(value)check[name]=value;
+        }
+        ctx.setVariable=set;
+        let seed=1;
+        Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+        let result;
+        try {result=run(...args);}catch(e){throw recordError(check,e);}
+        check.value=unwrap(result);
+        check.valueType=result?.type??null;
+        group.checks.push(check);
+        const get=ctx.getVariable.bind(ctx);
+        ctx.getVariable=(name)=>{const v=get(name);(check.outputs??={})[name]=unwrap(v);return v;};
+        return result;
+    };
+    return ctx;
+}
+function createCodeContext(src) {
+    let ctx;
+    try{ctx=createRawContext(src);}catch(e){throw recordError({src},e);}
+    return trackContext(ctx,src,'program');
+}
+
+let insideParse=false;
+for(const [method,mode] of [['parse','auto'],['parseExpression','expression'],['parseProgram','program']]){
+    const original=ReferenceScript[method].bind(ReferenceScript);
+    ReferenceScript[method]=(src)=>{
+        if(insideParse||!group)return original(src);
+        insideParse=true;
+        const check={src,mode,parseOnly:true};
+        let parsed;
+        try{parsed=original(src);}catch(e){throw recordError(check,e);}finally{insideParse=false;}
+        const ast=parsed.toAst.bind(parsed);
+        parsed.toAst=()=>{check.ast=ast();return check.ast;};
+        check.kind=parsed.getKind();
+        check.warnings=parsed.getWarnings();
+        group.checks.push(check);
+        const create=parsed.createContext.bind(parsed);
+        parsed.createContext=()=>trackContext(create(),src,mode);
+        return parsed;
+    };
+}

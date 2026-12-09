@@ -1,0 +1,9 @@
+const TAX = 20;
+const FREE_FROM = 1000;
+let subtotal = 850;
+let total = subtotal + subtotal * TAX / 100;
+let shipping = 100;
+if (subtotal >= FREE_FROM) {
+    shipping = 0;
+}
+return total + shipping;

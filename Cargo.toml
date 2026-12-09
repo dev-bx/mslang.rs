@@ -1,0 +1,20 @@
+[package]
+name = "mslang"
+version = "0.1.0"
+edition = "2024"
+license = "ISC"
+description = "Native Rust interpreter for the MSLang scripting language"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+indexmap = "2"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+base64 = "0.22"
+md-5 = "0.11"
+crc32fast = "1"
+sha1 = "0.11"
+percent-encoding = "2"
+libm = "0.2"
+
+[dev-dependencies]
+regex = "1"

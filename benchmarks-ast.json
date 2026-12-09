@@ -1,0 +1,714 @@
+{
+  "unit": "ms/op",
+  "rounds": 6,
+  "node": "v24.15.0",
+  "rustc": "rustc 1.96.1 (31fca3adb 2026-06-26)",
+  "summary": [
+    {
+      "name": "ARITHMETIC",
+      "mode": "parseAst",
+      "tsMs": 0.009478440958333332,
+      "rustMs": 0.007890393416666665,
+      "tsOverRust": 1.2012634171462575
+    },
+    {
+      "name": "COMPLEX_BOOL",
+      "mode": "parseAst",
+      "tsMs": 0.01589705858333334,
+      "rustMs": 0.010345825625,
+      "tsOverRust": 1.5365674195125767
+    },
+    {
+      "name": "HOT_LOOP",
+      "mode": "parseAst",
+      "tsMs": 0.01641274258333334,
+      "rustMs": 0.015277382,
+      "tsOverRust": 1.074316436110149
+    },
+    {
+      "name": "STRING_CONCAT",
+      "mode": "parseAst",
+      "tsMs": 0.014340996750000026,
+      "rustMs": 0.014969574999999999,
+      "tsOverRust": 0.9580096128313614
+    },
+    {
+      "name": "ARRAY_PUSH",
+      "mode": "parseAst",
+      "tsMs": 0.016284848416666668,
+      "rustMs": 0.0160089395,
+      "tsOverRust": 1.0172346779539436
+    },
+    {
+      "name": "033-pricing-engine",
+      "mode": "parseAst",
+      "tsMs": 0.4730099525000003,
+      "rustMs": 0.4613461475,
+      "tsOverRust": 1.0252821120609883
+    },
+    {
+      "name": "037-billing-saas",
+      "mode": "parseAst",
+      "tsMs": 3.1994262375000018,
+      "rustMs": 2.6001900000000004,
+      "tsOverRust": 1.2304586347536146
+    },
+    {
+      "name": "038-render3d-bmp",
+      "mode": "parseAst",
+      "tsMs": 1.9508926777777762,
+      "rustMs": 1.6426321333333331,
+      "tsOverRust": 1.1876625558389031
+    }
+  ],
+  "results": [
+    {
+      "round": 1,
+      "engine": "TS",
+      "rows": [
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.008797732416666667
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.016164501333333334
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.018352847
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.014244130666666669
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015831373500000002
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.5045502050000005
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 3.337237325000001
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 2.5338087111111136
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "Rust",
+      "rows": [
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.007568645583333333
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.010326586
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015097547333333334
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.014870863333333333
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.016140291166666668
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.46663236499999994
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 2.592844925
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 1.6490792888888888
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "Rust",
+      "rows": [
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015521291
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.016463018
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.47304757000000003
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 2.6266116999999998
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 1.6317666
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.008158601666666668
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.009957735166666667
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015417928
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "TS",
+      "rows": [
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.01706876366666667
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.01763140016666665
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.46899467500000014
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 3.2538721750000037
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 1.896440755555553
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.009362332333333332
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.015800167249999997
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015329803166666656
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "TS",
+      "rows": [
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 3.5710120250000004
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 1.8391628222222203
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.009466067083333333
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.01599394991666668
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.017242589666666693
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015121740166666616
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.01504772433333331
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.4175436250000007
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "Rust",
+      "rows": [
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 2.69022535
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 1.6383934666666666
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.007955717083333333
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.010604865
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015175402166666668
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.014853510833333333
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015854311166666666
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.45797152500000005
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "engine": "Rust",
+      "rows": [
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.010474272916666666
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.014921554333333335
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.014708563833333334
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015613272833333334
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.45444806
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 2.5113674
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 1.6468707999999999
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.00785165075
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "engine": "TS",
+      "rows": [
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.016356675916666664
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.017444084666666658
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.013922995333333348
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.016738323333333333
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.4770252300000004
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 3.052287325000003
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 2.308230133333331
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.010287983416666672
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "engine": "TS",
+      "rows": [
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.018287824
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.48415774999999994
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 3.1449803000000003
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 1.764121577777779
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.009490814833333331
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.015623381250000004
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.014661784499999992
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.014437862833333384
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "engine": "Rust",
+      "rows": [
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.016166203166666667
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.46472077
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 2.5404226750000003
+        },
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 1.6257995777777778
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.007929136083333333
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.009902950833333334
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.016282317333333334
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015068286666666665
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "engine": "Rust",
+      "rows": [
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 1.7344093555555558
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.007694688916666667
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.01036506525
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015379361833333334
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015259057166666668
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015877587833333335
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.45706055
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 2.6075350750000004
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "engine": "TS",
+      "rows": [
+        {
+          "name": "038-render3d-bmp",
+          "mode": "parseAst",
+          "runs": 45,
+          "ms": 2.0053445999999995
+        },
+        {
+          "name": "ARITHMETIC",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.009627312499999997
+        },
+        {
+          "name": "COMPLEX_BOOL",
+          "mode": "parseAst",
+          "runs": 12000,
+          "ms": 0.015358051249999997
+        },
+        {
+          "name": "HOT_LOOP",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.015582895499999987
+        },
+        {
+          "name": "STRING_CONCAT",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.013876926166666635
+        },
+        {
+          "name": "ARRAY_PUSH",
+          "mode": "parseAst",
+          "runs": 6000,
+          "ms": 0.014672050833333363
+        },
+        {
+          "name": "033-pricing-engine",
+          "mode": "parseAst",
+          "runs": 200,
+          "ms": 0.4374126049999995
+        },
+        {
+          "name": "037-billing-saas",
+          "mode": "parseAst",
+          "runs": 40,
+          "ms": 2.5755714749999923
+        }
+      ]
+    }
+  ]
+}
