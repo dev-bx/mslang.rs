@@ -220,6 +220,7 @@ pub trait HostObject {
         ))
     }
 }
+const LITERAL_BUILTIN_NAMES: &[&str] = &["true", "false", "null", "NaN", "Infinity"];
 const BUILTIN_NAMES: &[&str] = &[
     "true", "false", "null", "NaN", "Infinity", "Math", "String", "Number", "Object", "Array",
     "JSON", "Hash", "Base64", "Url", "DateTime", "Error", "Env", "debug",
@@ -239,6 +240,8 @@ pub struct Context<'a> {
     config: IndexMap<String, Value>,
     pub now: Option<i64>,
     pub random_seed: Option<u32>,
+    /// Регистрировать ли встроенные пространства имён (`Math`, `DateTime`, `JSON`, `Base64`, `Hash`, `Url`, `Object`, `Number`, `Array`, `String`, `Error`, `Env`, `debug`).
+    pub register_const: bool,
 }
 impl<'a> Context<'a> {
     pub(crate) fn new(script: &'a ParsedScript) -> Self {
@@ -256,6 +259,7 @@ impl<'a> Context<'a> {
             config: IndexMap::new(),
             now: None,
             random_seed: None,
+            register_const: true,
         }
     }
     pub fn set_variable(&mut self, name: impl Into<String>, value: Value) {
@@ -309,10 +313,15 @@ impl<'a> Context<'a> {
         self.host_objects.insert(name.into(), object);
     }
     fn registered(&self, name: &str) -> bool {
+        let is_builtin = if self.register_const {
+            BUILTIN_NAMES.contains(&name)
+        } else {
+            LITERAL_BUILTIN_NAMES.contains(&name)
+        };
         self.hosts.contains_key(name)
             || self.host_objects.contains_key(name)
             || self.vars.contains_key(name)
-            || BUILTIN_NAMES.contains(&name)
+            || is_builtin
     }
     fn check_name(&self, name: &str, replace: bool) -> Result<()> {
         if !replace && self.registered(name) {
@@ -657,11 +666,13 @@ impl<'a> Vm<'a> {
             random_state: ctx.random_seed.unwrap_or_else(default_random_seed),
         };
         v.scope(None, true);
-        for n in [
-            "Math", "String", "Number", "Object", "Array", "JSON", "Hash", "Base64", "Url",
-            "DateTime", "Error", "Env", "debug",
-        ] {
-            v.define(0, n, V::Native(n.into()), true)
+        if ctx.register_const {
+            for n in [
+                "Math", "String", "Number", "Object", "Array", "JSON", "Hash", "Base64", "Url",
+                "DateTime", "Error", "Env", "debug",
+            ] {
+                v.define(0, n, V::Native(n.into()), true)
+            }
         }
         for (k, val) in [
             ("null", V::Null),
