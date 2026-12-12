@@ -1,15 +1,64 @@
 use crate::constants::error_code;
 use crate::syntax::Ast;
 use crate::{MslangError, ParsedScript, Result};
-use chrono::{DateTime, Datelike, Timelike, Utc};
+#[cfg(not(target_arch = "wasm32"))]
+use chrono::Utc;
+use chrono::{DateTime, Datelike, Timelike};
 use indexmap::IndexMap;
 use serde_json::Value as J;
-use std::{
-    collections::HashMap,
-    rc::Rc,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{Duration, Instant};
+use std::{collections::HashMap, rc::Rc, sync::Arc};
+
+/// Платформенно-безопасные часы дедлайна (на `wasm32` `Instant::now()` паникует).
+#[derive(Clone, Copy, Debug)]
+struct RunClock(#[cfg(not(target_arch = "wasm32"))] Instant);
+
+impl RunClock {
+    fn now() -> Self {
+        Self(
+            #[cfg(not(target_arch = "wasm32"))]
+            Instant::now(),
+        )
+    }
+
+    fn exceeded(&self, limit_ms: u64) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            limit_ms != 0 && self.0.elapsed() >= Duration::from_millis(limit_ms)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = limit_ms;
+            false
+        }
+    }
+}
+
+fn default_random_seed() -> u32 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_nanos()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        0x9E37_79B9
+    }
+}
+
+fn current_unix_timestamp() -> i64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Utc::now().timestamp()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        0
+    }
+}
 
 /// Значение с идентичностью в текущем исполнении (функция, класс или объект хоста).
 #[derive(Clone, Debug)]
@@ -333,7 +382,7 @@ impl<'a> Context<'a> {
             MslangError::new(error_code::RuntimeError, "Context has no active execution")
         })?;
         vm.stack = crate::StackBudget::new();
-        vm.started = Instant::now();
+        vm.started = RunClock::now();
         let f = vm.import(function)?;
         let args = arguments
             .iter()
@@ -556,7 +605,7 @@ pub(crate) struct Vm<'a> {
     classes: Vec<(&'a Ast, usize)>,
     steps: u64,
     allocated: u64,
-    started: Instant,
+    started: RunClock,
     depth: usize,
     pub random_state: u32,
     warnings: Vec<String>,
@@ -589,14 +638,9 @@ impl<'a> Vm<'a> {
             steps: 0,
             allocated: 0,
             warnings: vec![],
-            started: Instant::now(),
+            started: RunClock::now(),
             depth: 0,
-            random_state: ctx.random_seed.unwrap_or_else(|| {
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .subsec_nanos()
-            }),
+            random_state: ctx.random_seed.unwrap_or_else(default_random_seed),
         };
         v.scope(None, true);
         for n in [
@@ -711,7 +755,7 @@ impl<'a> Vm<'a> {
             ));
         }
         let ms = self.limit_time_ms;
-        if ms != 0 && self.started.elapsed() >= Duration::from_millis(ms) {
+        if self.started.exceeded(ms) {
             return Err(error(
                 error_code::TimeLimit,
                 format!("Execution time limit [{ms}] exceeded"),
@@ -1071,7 +1115,7 @@ impl<'a> Vm<'a> {
                 })
             }
             V::Native(n) if n == "DateTime" && matches!(key, "Today" | "Now") => {
-                let ts = self.now.unwrap_or_else(|| Utc::now().timestamp());
+                let ts = self.now.unwrap_or_else(current_unix_timestamp);
                 let off = self.offset();
                 V::Date(if key == "Today" {
                     ts.saturating_add(off)
