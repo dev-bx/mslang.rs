@@ -67,6 +67,20 @@ pub struct RuntimeReference {
     value: V,
     type_id: i32,
 }
+impl RuntimeReference {
+    /// Возвращает идентификатор типа ссылки (`variable_type::vtFunction` / `vtObject`).
+    pub fn type_id(&self) -> i32 {
+        self.type_id
+    }
+
+    /// Возвращает имя встроенного пространства имён (`"DateTime"`, `"Math"` и др.), если ссылка указывает на него.
+    pub fn native_name(&self) -> Option<&str> {
+        match &self.value {
+            V::Native(name) => Some(name.as_str()),
+            _ => None,
+        }
+    }
+}
 impl PartialEq for RuntimeReference {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.owner, &other.owner) && self.value == other.value
