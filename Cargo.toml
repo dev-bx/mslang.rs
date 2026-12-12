@@ -5,8 +5,12 @@ edition = "2024"
 license = "ISC"
 description = "Native Rust interpreter for the MSLang scripting language"
 
+[features]
+default = ["preserve_order"]
+preserve_order = ["serde_json/preserve_order"]
+
 [dependencies]
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
 indexmap = "2"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 base64 = "0.22"
