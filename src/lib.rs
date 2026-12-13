@@ -11,8 +11,8 @@ mod runtime;
 mod syntax;
 pub use runtime::{Context, HostObject, RuntimeReference, Value, parse_timezone};
 use serde_json::Value as Json;
-use std::sync::{Arc, OnceLock};
-use syntax::{Ast, Span};
+use std::sync::Arc;
+use syntax::{ExportedAst, NodeId, Span, SyntaxTree};
 
 pub const LANGUAGE_VERSION: &str = "3.5.1";
 pub const REVISION: &str = "2026-10-04";
@@ -59,18 +59,15 @@ impl MslangError {
     fn at(code: &str, message: &str, loc: &Span) -> Self {
         Self::new(code, message).located(loc)
     }
-    fn at_node(self, node: &Ast) -> Self {
-        match node {
-            Ast::Node(node) => self.located(&node.span),
-            _ => self,
-        }
+    fn at_node(self, tree: &SyntaxTree, id: NodeId) -> Self {
+        self.located(&tree.span(id))
     }
     fn located(mut self, loc: &Span) -> Self {
         if self.line.is_none() {
-            self.line = Some(loc.line);
-            self.column = Some(loc.column);
-            self.end_line = Some(loc.end_line);
-            self.end_column = Some(loc.end_column)
+            self.line = Some(u64::from(loc.line));
+            self.column = Some(u64::from(loc.column));
+            self.end_line = Some(u64::from(loc.end_line));
+            self.end_column = Some(u64::from(loc.end_column));
         }
         self
     }
@@ -84,51 +81,15 @@ impl std::fmt::Display for MslangError {
     }
 }
 impl std::error::Error for MslangError {}
-#[derive(Debug)]
-struct ExportedAst(Json);
-impl Drop for ExportedAst {
-    fn drop(&mut self) {
-        let mut pending = vec![self.0.take()];
-        while let Some(node) = pending.pop() {
-            match node {
-                Json::Object(map) => {
-                    for (key, value) in map {
-                        // Source spans contain only four numbers and can drop in place.
-                        if (value.is_object() || value.is_array()) && key != "loc" {
-                            pending.push(value);
-                        }
-                    }
-                }
-                Json::Array(items) => pending.extend(items),
-                _ => {}
-            }
-        }
-    }
-}
-
-#[derive(Debug)]
-struct SyntaxTree {
-    root: Ast,
-    exported: OnceLock<ExportedAst>,
-}
-impl SyntaxTree {
-    fn new(root: Ast) -> Arc<Self> {
-        Arc::new(Self {
-            root,
-            exported: OnceLock::new(),
-        })
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct ParsedScript {
-    source: String,
     ast: Arc<SyntaxTree>,
     warnings: Vec<Json>,
 }
 impl ParsedScript {
     pub fn source(&self) -> &str {
-        &self.source
+        &self.ast.source
     }
     pub fn to_ast(&self) -> &Json {
         &self
@@ -144,7 +105,7 @@ impl ParsedScript {
                     [
                         ("type".into(), Json::from(kind)),
                         ("version".into(), Json::from(1)),
-                        (key.into(), self.ast.root.to_json()),
+                        (key.into(), self.ast.to_root_json()),
                     ]
                     .into_iter()
                     .collect(),
@@ -156,7 +117,7 @@ impl ParsedScript {
         &self.warnings
     }
     pub fn is_expression(&self) -> bool {
-        matches!(self.ast.root, Ast::Node(_))
+        self.ast.is_expression()
     }
     pub fn create_context(&self) -> Context<'_> {
         Context::new(self)
@@ -169,13 +130,14 @@ enum Mode {
     Auto,
 }
 fn parse_mode(source: &str, mode: Mode) -> Result<ParsedScript> {
-    let (tokens, warnings) = lexer::scan(source)?;
-    let mut p = parser::Parser::new(&tokens);
-    let ast = match mode {
+    let scan = lexer::scan(source)?;
+    let mut p = parser::Parser::new(source, &scan.tokens, &scan.nums, scan.extra);
+    let root = match mode {
         Mode::Expression => p.expression(),
         Mode::Program => p.program(),
         Mode::Auto => p.expression().or_else(|first| {
-            parser::Parser::new(&tokens).program().map_err(|other| {
+            p.reset();
+            p.program().map_err(|other| {
                 if (first.line, first.column) > (other.line, other.column) {
                     first
                 } else {
@@ -185,9 +147,8 @@ fn parse_mode(source: &str, mode: Mode) -> Result<ParsedScript> {
         }),
     }?;
     Ok(ParsedScript {
-        source: source.into(),
-        ast: SyntaxTree::new(ast),
-        warnings,
+        ast: Arc::new(p.into_tree(root)),
+        warnings: scan.warnings,
     })
 }
 pub fn parse_expression(source: &str) -> Result<ParsedScript> {
@@ -202,11 +163,11 @@ pub fn parse(source: &str) -> Result<ParsedScript> {
 
 /// Разбирает инструкции до указанной границы. Для полной программы используй parse_program.
 pub fn parse_fragment(source: &str, ends: &lexer::TokenSet) -> Result<ParsedScript> {
-    let (tokens, warnings) = lexer::scan(source)?;
-    let ast = parser::Parser::new(&tokens).fragment(ends)?;
+    let scan = lexer::scan(source)?;
+    let mut p = parser::Parser::new(source, &scan.tokens, &scan.nums, scan.extra);
+    let root = p.fragment(ends)?;
     Ok(ParsedScript {
-        source: source.into(),
-        ast: SyntaxTree::new(ast),
-        warnings,
+        ast: Arc::new(p.into_tree(root)),
+        warnings: scan.warnings,
     })
 }
