@@ -96,7 +96,7 @@ impl StrRef {
 
     #[inline]
     pub fn from_source(start: usize, len: usize) -> Self {
-        debug_assert!(len < Self::EXTRA_BIT as usize);
+        debug_assert!(start <= u32::MAX as usize && len < Self::EXTRA_BIT as usize);
         Self {
             start: start as u32,
             len_and_flag: len as u32,
@@ -105,7 +105,7 @@ impl StrRef {
 
     #[inline]
     pub fn from_extra(start: usize, len: usize) -> Self {
-        debug_assert!(len < Self::EXTRA_BIT as usize);
+        debug_assert!(start <= u32::MAX as usize && len < Self::EXTRA_BIT as usize);
         Self {
             start: start as u32,
             len_and_flag: (len as u32) | Self::EXTRA_BIT,
@@ -563,6 +563,7 @@ impl SyntaxTree {
 
     #[inline]
     pub fn push_node(&mut self, span: Span, kind: NodeKind) -> NodeId {
+        debug_assert!(self.nodes.len() < u32::MAX as usize);
         let id = NodeId(self.nodes.len() as u32);
         self.nodes.push(AstNode { span, kind });
         id
@@ -573,6 +574,7 @@ impl SyntaxTree {
         if items.is_empty() {
             return ListSpan::EMPTY;
         }
+        debug_assert!(self.lists.len() + items.len() <= u32::MAX as usize);
         let start = self.lists.len() as u32;
         self.lists.extend_from_slice(items);
         ListSpan {
@@ -1225,5 +1227,83 @@ mod tests {
         let error = ctx.exec().unwrap_err();
         assert_eq!(error.code, "StepLimit");
         assert_eq!((error.line, error.column), (Some(2), Some(1)));
+    }
+
+    #[test]
+    fn scratch_spill_does_not_corrupt_ast_lists() {
+        // Массив из 33 вызовов в первом операторе программы (base == 0, перелив inline[32] -> spill).
+        let calls = (0..33).map(|_| "inc()").collect::<Vec<_>>().join(", ");
+        let src_arr = format!("let a = [{calls}]; return a.length;");
+        let script_arr = parse_program(&src_arr).unwrap();
+        assert_eq!(script_arr.to_ast()["body"].as_array().unwrap().len(), 2);
+        let count = std::cell::Cell::new(0usize);
+        let mut ctx = script_arr.create_context();
+        ctx.register_function("inc", |_| {
+            let next = count.get() + 1;
+            count.set(next);
+            Ok(Value::Number(next as f64))
+        })
+        .unwrap();
+        assert_eq!(ctx.exec().unwrap(), Value::Number(33.0));
+        assert_eq!(count.get(), 33);
+
+        // Объект из 33 свойств в первом операторе программы.
+        let props = (0..33)
+            .map(|i| format!("k{i}: {i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let src_obj = format!("return {{{props}}};");
+        let script_obj = parse_program(&src_obj).unwrap();
+        assert_eq!(script_obj.to_ast()["body"].as_array().unwrap().len(), 1);
+        let obj = script_obj.create_context().exec().unwrap();
+        match obj {
+            Value::Object(map) => {
+                assert_eq!(map.len(), 33);
+                assert_eq!(map.get("k32"), Some(&Value::Number(32.0)));
+            }
+            other => panic!("expected Object, got {other:?}"),
+        }
+
+        // Функция с 33 параметрами и вызовом из 33 аргументов в первом операторе программы.
+        let params = (0..33)
+            .map(|i| format!("p{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let args = (1..=33)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let src_fn = format!("function f({params}) {{ return p0 + p32; }} return f({args});");
+        let script_fn = parse_program(&src_fn).unwrap();
+        assert_eq!(script_fn.to_ast()["body"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            script_fn.create_context().exec().unwrap(),
+            Value::Number(34.0)
+        );
+
+        // Вложенный список >= 33 элементов после непустого префикса + спекулятивный откат arrow-параметров.
+        let inner = (1..=33)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let src_nested = format!("let x = [0, [{inner}], 34]; return x[0] + x[1][32] + x[2];");
+        let script_nested = parse_program(&src_nested).unwrap();
+        assert_eq!(script_nested.to_ast()["body"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            script_nested.create_context().exec().unwrap(),
+            Value::Number(67.0)
+        );
+
+        // Спекулятивный откат arrow-параметров (33 элемента в скобках без `=>`) в массиве с ключом.
+        let seq = (0..33)
+            .map(|i| format!("(a{i} = 1)"))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let src_rollback = format!("let r = ['k' => (1 + 2), 's' => ({seq})]; return r['k'];");
+        let script_rollback = parse_program(&src_rollback).unwrap();
+        assert_eq!(
+            script_rollback.create_context().exec().unwrap(),
+            Value::Number(3.0)
+        );
     }
 }

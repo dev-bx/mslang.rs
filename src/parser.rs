@@ -114,12 +114,14 @@ impl Scratch {
             }
             self.spill.reserve(64);
             self.spill.extend_from_slice(&self.inline);
+            self.len = 0;
         }
         self.spill.push(id);
     }
 
     #[inline]
     fn slice_from(&self, base: usize) -> &[NodeId] {
+        debug_assert!(self.spill.is_empty() || self.len == 0);
         if self.spill.is_empty() {
             &self.inline[base..self.len]
         } else {
@@ -129,6 +131,7 @@ impl Scratch {
 
     #[inline]
     fn truncate(&mut self, base: usize) {
+        debug_assert!(self.spill.is_empty() || self.len == 0);
         if self.spill.is_empty() {
             self.len = base;
         } else {
@@ -528,10 +531,10 @@ impl<'a> Parser<'a> {
     }
 
     fn statement(&mut self) -> PResult<NodeId> {
-        self.depth += 1;
-        if self.depth > 128 || ((self.depth & 7) == 0 && self.stack.exhausted()) {
+        if self.depth >= 128 || (((self.depth + 1) & 7) == 0 && self.stack.exhausted()) {
             self.fail("Nesting limit exceeded")?;
         }
+        self.depth += 1;
         let result = self.statement_inner();
         self.depth -= 1;
         result
@@ -944,6 +947,8 @@ impl<'a> Parser<'a> {
             TokKind::LParen => {
                 if self.is_arrow_params() {
                     let save_i = self.i;
+                    let save_depth = self.depth;
+                    let save_array_key = self.array_key;
                     let save_nodes = self.tree.nodes.len();
                     let save_lists = self.tree.lists.len();
                     let save_extra = self.tree.extra.len();
@@ -960,6 +965,8 @@ impl<'a> Parser<'a> {
                     }
                     self.err = None;
                     self.i = save_i;
+                    self.depth = save_depth;
+                    self.array_key = save_array_key;
                     self.tree.nodes.truncate(save_nodes);
                     self.tree.lists.truncate(save_lists);
                     self.tree.extra.truncate(save_extra);
@@ -973,10 +980,12 @@ impl<'a> Parser<'a> {
                 let key = self.array_key;
                 self.array_key = false;
                 if self.peek() == TokKind::RParen {
+                    self.array_key = key;
                     self.fail_at("Parse expression failed", &loc)?;
                 }
-                let v = self.expr(0)?;
+                let v = self.expr(0);
                 self.array_key = key;
+                let v = v?;
                 if self.peek() == TokKind::Semi {
                     self.fail_at(
                         "Parse lexer expression failed, found token ltSemicolon expected ltRPar",
@@ -991,8 +1000,9 @@ impl<'a> Parser<'a> {
                 while !self.take(TokKind::RBracket) {
                     let old = self.array_key;
                     self.array_key = true;
-                    let k = self.expr(0)?;
+                    let k = self.expr(0);
                     self.array_key = old;
+                    let k = k?;
                     let elem = if self.take(TokKind::Arrow) {
                         let span = self.tree.span(k);
                         let val = self.expr(0)?;
@@ -1138,10 +1148,10 @@ impl<'a> Parser<'a> {
     }
 
     fn expr(&mut self, min: u8) -> PResult<NodeId> {
-        self.depth += 1;
-        if self.depth > 128 || ((self.depth & 7) == 0 && self.stack.exhausted()) {
+        if self.depth >= 128 || (((self.depth + 1) & 7) == 0 && self.stack.exhausted()) {
             self.fail("Nesting limit exceeded")?;
         }
+        self.depth += 1;
         let v = self.expression_inner(min);
         self.depth -= 1;
         v

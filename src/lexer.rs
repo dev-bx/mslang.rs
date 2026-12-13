@@ -322,6 +322,12 @@ pub(crate) fn scan(source: &str) -> Result<ScanOutput> {
 fn scan_impl(source: &str, mut num_texts: Option<&mut Vec<String>>) -> Result<ScanOutput> {
     let bytes = source.as_bytes();
     let len = bytes.len();
+    if len >= (1 << 30) {
+        return Err(MslangError::new(
+            error_code::ParseError,
+            "Source exceeds maximum supported length",
+        ));
+    }
     let mut tokens = Vec::with_capacity((len / 3).max(24));
     let mut nums = Vec::with_capacity((len / 12).max(8));
     let mut extra = String::new();
