@@ -1,27 +1,31 @@
 use crate::constants::error_code;
-use crate::{
-    MslangError, Result,
-    lexer::{Kind, SyntaxToken},
-    syntax::{Ast, Span},
+use crate::lexer::{ScanToken, TokKind};
+use crate::syntax::{
+    AssignOp, BinOp, ClassData, FnData, FnKind, ForData, ForOfData, ListSpan, LogicalOp, NodeId,
+    NodeKind, NumLit, OptNodeId, Root, Span, StrRef, SyntaxTree, TryData, UnaryOp, UpdateOp,
+    VarKind,
 };
-use serde_json::Value as Json;
+use crate::{MslangError, Result};
 
-macro_rules! node {
-    ($kind:expr, $loc:expr $(, $key:literal, $value:expr)* $(,)?) => {
-        Ast::node($kind, $loc, &[$($key),*], [$($value.into()),*])
-    };
-}
+/// Internal parse result: 8 bytes in a register instead of a 112-byte `MslangError` on the stack.
+/// On `Err(())`, `Parser::err` holds the error created via the `#[cold]` helper.
+type PResult<T> = std::result::Result<T, ()>;
 
-fn reserved_word(name: &str) -> bool {
-    let lower;
-    let name = if name.bytes().any(|b| b.is_ascii_uppercase()) {
-        lower = name.to_ascii_lowercase();
-        &lower
-    } else {
-        name
+#[inline]
+fn is_reserved_upper(name: &str) -> bool {
+    let len = name.len();
+    if !(2..=10).contains(&len) {
+        return false;
+    }
+    let mut buf = [0u8; 10];
+    for (dst, &src) in buf.iter_mut().zip(name.as_bytes()) {
+        *dst = src.to_ascii_lowercase();
+    }
+    let Ok(lower) = std::str::from_utf8(&buf[..len]) else {
+        return false;
     };
     matches!(
-        name,
+        lower,
         "break"
             | "clone"
             | "die"
@@ -62,831 +66,1354 @@ fn reserved_word(name: &str) -> bool {
             | "delete"
     )
 }
+
+#[inline]
+fn var_kind_of(tok: TokKind) -> Option<VarKind> {
+    match tok {
+        TokKind::Let => Some(VarKind::Let),
+        TokKind::Var => Some(VarKind::Var),
+        TokKind::Const => Some(VarKind::Const),
+        _ => None,
+    }
+}
+
+/// Inline stack scratch buffer for building child `NodeId` lists without heap allocations
+/// for common small lists (<= 32 items), spilling to a `Vec` only when needed.
+struct Scratch {
+    inline: [NodeId; 32],
+    len: usize,
+    spill: Vec<NodeId>,
+}
+
+impl Scratch {
+    #[inline]
+    fn new() -> Self {
+        Self {
+            inline: [NodeId(0); 32],
+            len: 0,
+            spill: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        if self.spill.is_empty() {
+            self.len
+        } else {
+            self.spill.len()
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, id: NodeId) {
+        if self.spill.is_empty() {
+            if self.len < self.inline.len() {
+                self.inline[self.len] = id;
+                self.len += 1;
+                return;
+            }
+            self.spill.reserve(64);
+            self.spill.extend_from_slice(&self.inline);
+        }
+        self.spill.push(id);
+    }
+
+    #[inline]
+    fn slice_from(&self, base: usize) -> &[NodeId] {
+        if self.spill.is_empty() {
+            &self.inline[base..self.len]
+        } else {
+            &self.spill[base..]
+        }
+    }
+
+    #[inline]
+    fn truncate(&mut self, base: usize) {
+        if self.spill.is_empty() {
+            self.len = base;
+        } else {
+            self.spill.truncate(base);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.len = 0;
+        self.spill.clear();
+    }
+}
+
 pub(crate) struct Parser<'a> {
-    tokens: &'a [SyntaxToken],
+    source: &'a str,
+    tokens: &'a [ScanToken],
+    nums: &'a [NumLit],
     i: usize,
     array_key: bool,
     depth: usize,
     stack: crate::StackBudget,
+    tree: SyntaxTree,
+    initial_extra_len: usize,
+    scratch: Scratch,
+    err: Option<MslangError>,
 }
+
 impl<'a> Parser<'a> {
-    pub fn new(tokens: &'a [SyntaxToken]) -> Self {
+    pub fn new(
+        source: &'a str,
+        tokens: &'a [ScanToken],
+        nums: &'a [NumLit],
+        extra: String,
+    ) -> Self {
+        let initial_extra_len = extra.len();
+        let node_cap = (tokens.len() * 3 / 4).max(16);
+        let list_cap = (tokens.len() / 5).max(8);
         Self {
+            source,
             tokens,
+            nums,
             i: 0,
             array_key: false,
             depth: 0,
             stack: crate::StackBudget::new(),
+            tree: SyntaxTree::with_capacity(extra, node_cap, list_cap),
+            initial_extra_len,
+            scratch: Scratch::new(),
+            err: None,
         }
     }
-    fn token(&self) -> &SyntaxToken {
-        &self.tokens[self.i]
+
+    pub fn reset(&mut self) {
+        self.i = 0;
+        self.array_key = false;
+        self.depth = 0;
+        self.tree.clear_keeping_extra(self.initial_extra_len);
+        self.scratch.clear();
+        self.err = None;
     }
-    fn prev(&self) -> &SyntaxToken {
-        &self.tokens[self.i.saturating_sub(1)]
+
+    pub fn into_tree(mut self, root: Root) -> SyntaxTree {
+        self.tree.source = self.source.to_owned();
+        self.tree.root = root;
+        self.tree
     }
-    fn peek(&self) -> &str {
-        match self.token().kind {
-            Kind::Name | Kind::Symbol => &self.token().text,
-            Kind::End => "<eof>",
-            _ => "<literal>",
+
+    #[cold]
+    #[inline(never)]
+    fn fail(&mut self, msg: &str) -> PResult<()> {
+        self.err = Some(MslangError::at(
+            error_code::ParseError,
+            msg,
+            &self.tokens[self.i].loc,
+        ));
+        Err(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn fail_at(&mut self, msg: &str, loc: &Span) -> PResult<()> {
+        self.err = Some(MslangError::at(error_code::ParseError, msg, loc));
+        Err(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn fail_expected(&mut self, label: &str) -> PResult<()> {
+        let got = self.peek_display().to_owned();
+        let msg = format!("Expected {label}, got {got}");
+        self.fail(&msg)
+    }
+
+    fn take_err(&mut self) -> MslangError {
+        self.err
+            .take()
+            .unwrap_or_else(|| MslangError::new(error_code::ParseError, "Parse error"))
+    }
+
+    #[inline]
+    fn str(&self, r: StrRef) -> &str {
+        r.resolve(self.source, &self.tree.extra)
+    }
+
+    #[inline]
+    fn token(&self) -> ScanToken {
+        self.tokens[self.i]
+    }
+
+    #[inline]
+    fn prev(&self) -> ScanToken {
+        self.tokens[self.i.saturating_sub(1)]
+    }
+
+    #[inline]
+    fn peek(&self) -> TokKind {
+        self.tokens[self.i].kind
+    }
+
+    fn peek_display(&self) -> &str {
+        let t = self.tokens[self.i];
+        match t.kind {
+            TokKind::End => "<eof>",
+            TokKind::Number | TokKind::String => "<literal>",
+            _ => self.str(t.text),
         }
     }
-    fn next(&mut self) -> Result<&'a SyntaxToken> {
-        let t = &self.tokens[self.i];
-        if t.kind == Kind::End {
-            return Err(self.error("unexpected end of file"));
+
+    #[inline]
+    fn next(&mut self) -> PResult<ScanToken> {
+        let t = self.tokens[self.i];
+        if t.kind == TokKind::End {
+            self.fail("unexpected end of file")?;
+            unreachable!();
         }
         self.i += 1;
         Ok(t)
     }
-    fn error(&self, msg: &str) -> MslangError {
-        MslangError::at(error_code::ParseError, msg, &self.token().loc)
-    }
-    fn take(&mut self, s: &str) -> bool {
-        if self.peek() == s {
+
+    #[inline]
+    fn take(&mut self, kind: TokKind) -> bool {
+        if self.tokens[self.i].kind == kind {
             self.i += 1;
             true
         } else {
             false
         }
     }
-    fn expect(&mut self, s: &str) -> Result<()> {
-        if self.take(s) {
+
+    #[inline]
+    fn expect(&mut self, kind: TokKind, label: &str) -> PResult<()> {
+        if self.tokens[self.i].kind == kind {
+            self.i += 1;
             Ok(())
         } else {
-            Err(self.error(&format!("Expected {s}, got {}", self.peek())))
+            self.fail_expected(label)
         }
     }
-    fn name(&mut self) -> Result<&'a str> {
-        if self.token().kind != Kind::Name {
-            return Err(self.error("Expected identifier"));
+
+    #[inline]
+    fn name_token(&mut self) -> PResult<ScanToken> {
+        let t = self.tokens[self.i];
+        if !t.kind.is_name() {
+            self.fail("Expected identifier")?;
+            unreachable!();
         }
-        Ok(&self.next()?.text)
+        self.i += 1;
+        Ok(t)
     }
-    pub fn expression(&mut self) -> Result<Ast> {
+
+    #[inline]
+    fn name(&mut self) -> PResult<StrRef> {
+        Ok(self.name_token()?.text)
+    }
+
+    #[inline]
+    fn is_token_reserved(&self, tok: ScanToken) -> bool {
+        match tok.kind {
+            TokKind::Ident => false,
+            TokKind::IdentUpper => is_reserved_upper(self.str(tok.text)),
+            k => k.is_reserved_keyword(),
+        }
+    }
+
+    #[inline]
+    fn finish_list(&mut self, base: usize) -> ListSpan {
+        let span = self.tree.push_list(self.scratch.slice_from(base));
+        self.scratch.truncate(base);
+        span
+    }
+
+    pub fn expression(&mut self) -> Result<Root> {
+        match self.expression_inner_root() {
+            Ok(root) => Ok(root),
+            Err(()) => Err(self.take_err()),
+        }
+    }
+
+    fn expression_inner_root(&mut self) -> PResult<Root> {
         let v = self.expr(0)?;
-        if self.peek() != "<eof>" {
-            return Err(self.error("Expected end of expression"));
+        if self.peek() != TokKind::End {
+            self.fail("Expected end of expression")?;
         }
-        Ok(v)
+        Ok(Root::Expression(v))
     }
-    pub fn program(&mut self) -> Result<Ast> {
-        let body = self.body("<eof>")?;
-        Ok(Ast::List(body))
+
+    pub fn program(&mut self) -> Result<Root> {
+        match self.body(TokKind::End) {
+            Ok(body) => Ok(Root::Program(body)),
+            Err(()) => Err(self.take_err()),
+        }
     }
-    pub fn fragment(&mut self, ends: &crate::lexer::TokenSet) -> Result<Ast> {
+
+    pub fn fragment(&mut self, ends: &crate::lexer::TokenSet) -> Result<Root> {
+        match self.fragment_inner(ends) {
+            Ok(root) => Ok(root),
+            Err(()) => Err(self.take_err()),
+        }
+    }
+
+    fn fragment_inner(&mut self, ends: &crate::lexer::TokenSet) -> PResult<Root> {
         use crate::constants::lexer_type::*;
-        let mut body = Vec::new();
+        let base = self.scratch.len();
         loop {
             let id = match self.peek() {
-                "<eof>" => ltEof,
-                "}" => ltEndCode,
-                ")" => ltRPar,
-                "]" => ltBracketClose,
-                ";" => ltSemicolon,
-                "," => ltComma,
+                TokKind::End => ltEof,
+                TokKind::RBrace => ltEndCode,
+                TokKind::RParen => ltRPar,
+                TokKind::RBracket => ltBracketClose,
+                TokKind::Semi => ltSemicolon,
+                TokKind::Comma => ltComma,
                 _ => ltNotSet,
             };
             if id != ltNotSet && ends.contains(id) {
                 break;
             }
-            if self.peek() == "<eof>" {
-                return Err(self.error("Unexpected ltEof"));
+            if self.peek() == TokKind::End {
+                self.fail("Unexpected ltEof")?;
             }
-            if !self.take(";") {
-                body.push(self.statement()?)
+            if !self.take(TokKind::Semi) {
+                let stmt = self.statement()?;
+                self.scratch.push(stmt);
             }
         }
-        Ok(Ast::List(body))
+        Ok(Root::Program(self.finish_list(base)))
     }
-    fn body(&mut self, end: &str) -> Result<Vec<Ast>> {
-        let mut b = vec![];
+
+    fn body(&mut self, end: TokKind) -> PResult<ListSpan> {
+        let base = self.scratch.len();
         while self.peek() != end {
-            if matches!(self.peek(), "let" | "var" | "const") {
-                let kind = self.next()?.text.as_str();
+            if let Some(kind) = var_kind_of(self.peek()) {
+                self.i += 1;
                 loop {
-                    b.push(self.declaration_part(kind)?);
-                    if !self.take(",") {
+                    let decl = self.declaration_part(kind)?;
+                    self.scratch.push(decl);
+                    if !self.take(TokKind::Comma) {
                         break;
                     }
                 }
-                if !self.take(";") && !matches!(self.peek(), "}" | "<eof>") {
-                    return Err(self.error("Parse expression failed: expected ;"));
+                if !self.take(TokKind::Semi)
+                    && !matches!(self.peek(), TokKind::RBrace | TokKind::End)
+                {
+                    self.fail("Parse expression failed: expected ;")?;
                 }
-            } else if !self.take(";") {
-                b.push(self.statement()?)
+            } else if !self.take(TokKind::Semi) {
+                let stmt = self.statement()?;
+                self.scratch.push(stmt);
             }
         }
-        Ok(b)
+        Ok(self.finish_list(base))
     }
-    fn block(&mut self, loc: Span) -> Result<Ast> {
-        let b = if self.take("{") {
-            let b = self.body("}")?;
-            self.expect("}")?;
+
+    fn block(&mut self, loc: Span) -> PResult<NodeId> {
+        let b = if self.take(TokKind::LBrace) {
+            let b = self.body(TokKind::RBrace)?;
+            self.expect(TokKind::RBrace, "}")?;
             b
         } else {
-            vec![self.statement()?]
+            let stmt = self.statement()?;
+            self.tree.push_list(&[stmt])
         };
-        Ok(node!("Block", loc, "body", b))
+        Ok(self.tree.push_node(loc, NodeKind::Block(b)))
     }
-    fn params(&mut self) -> Result<Vec<Ast>> {
-        self.expect("(")?;
-        let mut params = vec![];
-        while !self.take(")") {
-            let rest = self.take("...");
+
+    fn params(&mut self) -> PResult<ListSpan> {
+        self.expect(TokKind::LParen, "(")?;
+        self.params_after_lparen()
+    }
+
+    fn params_after_lparen(&mut self) -> PResult<ListSpan> {
+        let base = self.scratch.len();
+        while !self.take(TokKind::RParen) {
+            let rest = self.take(TokKind::DotDotDot);
             let loc = self.token().loc;
             let name = self.name()?;
-            let default = if self.take("=") {
-                self.expr(0)?
+            let default = if self.take(TokKind::Assign) {
+                OptNodeId::some(self.expr(0)?)
             } else {
-                Ast::NULL
+                OptNodeId::NONE
             };
-            params.push(node!(
-                "Param", loc, "name", name, "rest", rest, "default", default
-            ));
-            if !self.take(",") {
-                self.expect(")")?;
+            let p = self.tree.push_node(
+                loc,
+                NodeKind::Param {
+                    name,
+                    rest,
+                    default,
+                },
+            );
+            self.scratch.push(p);
+            if !self.take(TokKind::Comma) {
+                self.expect(TokKind::RParen, ")")?;
                 break;
             }
         }
-        Ok(params)
+        Ok(self.finish_list(base))
     }
+
     fn function(
         &mut self,
-        kind: &'static str,
-        name: Ast,
+        kind: FnKind,
+        name: StrRef,
         loc: Span,
-        params: Vec<Ast>,
+        params: ListSpan,
         arrow: bool,
-    ) -> Result<Ast> {
-        let body = if self.take("{") {
-            let v = self.body("}")?;
-            self.expect("}")?;
+    ) -> PResult<NodeId> {
+        let body = if self.take(TokKind::LBrace) {
+            let v = self.body(TokKind::RBrace)?;
+            self.expect(TokKind::RBrace, "}")?;
             v
         } else if arrow {
-            let loc = self.token().loc;
-            vec![node!("Return", loc, "argument", self.expr(0)?)]
+            let ret_loc = self.token().loc;
+            let arg = self.expr(0)?;
+            let ret = self
+                .tree
+                .push_node(ret_loc, NodeKind::Return(OptNodeId::some(arg)));
+            self.tree.push_list(&[ret])
         } else {
-            return Err(self.error("Expected function body"));
+            self.fail("Expected function body")?;
+            unreachable!();
         };
-        Ok(node!(
-            kind, loc, "name", name, "arrow", arrow, "params", params, "body", body
+        Ok(self.tree.push_function(
+            loc,
+            FnData {
+                kind,
+                arrow,
+                name,
+                params,
+                body,
+            },
         ))
     }
-    fn declaration(&mut self) -> Result<Ast> {
-        let kind = self.next()?.text.as_str();
+
+    fn declaration(&mut self) -> PResult<NodeId> {
+        let t = self.next()?;
+        let kind = var_kind_of(t.kind).unwrap();
         self.declaration_part(kind)
     }
-    fn declaration_part(&mut self, kind: &str) -> Result<Ast> {
+
+    fn declaration_part(&mut self, kind: VarKind) -> PResult<NodeId> {
         let loc = self.token().loc;
-        let name = self.name()?;
-        if reserved_word(name) {
-            return Err(MslangError::at(
-                error_code::ParseError,
-                &format!("'{kind}' cannot declare reserved word \"{name}\""),
-                &self.prev().loc,
-            ));
+        let name_tok = self.name_token()?;
+        if self.is_token_reserved(name_tok) {
+            let msg = format!(
+                "'{}' cannot declare reserved word \"{}\"",
+                kind.as_str(),
+                self.str(name_tok.text)
+            );
+            let prev_loc = self.prev().loc;
+            self.fail_at(&msg, &prev_loc)?;
         }
-        let init = if self.take("=") {
-            self.expr(0)?
-        } else if kind == "const" && self.peek() != "of" {
-            return Err(self.error(&format!(
-                "'const' declaration of \"{name}\" requires an initializer"
-            )));
+        let init = if self.take(TokKind::Assign) {
+            OptNodeId::some(self.expr(0)?)
+        } else if kind == VarKind::Const && self.peek() != TokKind::Of {
+            let msg = format!(
+                "'const' declaration of \"{}\" requires an initializer",
+                self.str(name_tok.text)
+            );
+            self.fail(&msg)?;
+            unreachable!();
         } else {
-            Ast::NULL
+            OptNodeId::NONE
         };
-        Ok(node!(
-            "VariableDeclaration",
+        Ok(self.tree.push_node(
             loc,
-            "kind",
-            kind,
-            "name",
-            name,
-            "init",
-            init
+            NodeKind::VariableDeclaration {
+                kind,
+                name: name_tok.text,
+                init,
+            },
         ))
     }
-    fn expr_stmt(&mut self) -> Result<Ast> {
+
+    fn expr_stmt(&mut self) -> PResult<NodeId> {
         let v = self.expr(0)?;
-        Ok(node!("ExpressionStatement", v.span(), "expression", v))
+        let span = self.tree.span(v);
+        Ok(self.tree.push_node(span, NodeKind::ExpressionStatement(v)))
     }
-    fn statement(&mut self) -> Result<Ast> {
+
+    fn statement(&mut self) -> PResult<NodeId> {
         self.depth += 1;
-        if self.depth > 128 || self.stack.exhausted() {
-            return Err(self.error("Nesting limit exceeded"));
+        if self.depth > 128 || ((self.depth & 7) == 0 && self.stack.exhausted()) {
+            self.fail("Nesting limit exceeded")?;
         }
         let result = self.statement_inner();
         self.depth -= 1;
         result
     }
-    fn statement_inner(&mut self) -> Result<Ast> {
+
+    fn statement_inner(&mut self) -> PResult<NodeId> {
         let loc = self.token().loc;
         let v = match self.peek() {
-            "let" | "var" | "const" => self.declaration()?,
-            "function" => {
-                self.next()?;
-                let name = self.name()?;
-                if reserved_word(name) {
-                    return Err(MslangError::at(
-                        error_code::ParseError,
-                        &format!("Function name cannot be a reserved word \"{name}\""),
-                        &self.prev().loc,
-                    ));
+            TokKind::Let | TokKind::Var | TokKind::Const => self.declaration()?,
+            TokKind::Function => {
+                self.i += 1;
+                let name_tok = self.name_token()?;
+                if self.is_token_reserved(name_tok) {
+                    let msg = format!(
+                        "Function name cannot be a reserved word \"{}\"",
+                        self.str(name_tok.text)
+                    );
+                    let prev_loc = self.prev().loc;
+                    self.fail_at(&msg, &prev_loc)?;
                 }
                 let p = self.params()?;
-                return self.function("FunctionDeclaration", name.into(), loc, p, false);
+                return self.function(FnKind::FunctionDeclaration, name_tok.text, loc, p, false);
             }
-            "class" => {
-                self.next()?;
-                let name = self.name()?;
-                if reserved_word(name) {
-                    return Err(MslangError::at(
-                        error_code::ParseError,
-                        &format!("Class name cannot be a reserved word \"{name}\""),
-                        &self.prev().loc,
-                    ));
+            TokKind::Class => {
+                self.i += 1;
+                let name_tok = self.name_token()?;
+                if self.is_token_reserved(name_tok) {
+                    let msg = format!(
+                        "Class name cannot be a reserved word \"{}\"",
+                        self.str(name_tok.text)
+                    );
+                    let prev_loc = self.prev().loc;
+                    self.fail_at(&msg, &prev_loc)?;
                 }
-                let parent = if self.take("extends") {
-                    Ast::from(self.name()?)
+                let super_class = if self.take(TokKind::Extends) {
+                    self.name()?
                 } else {
-                    Ast::NULL
+                    StrRef::NONE
                 };
-                self.expect("{")?;
-                let mut methods = vec![];
-                while !self.take("}") {
+                self.expect(TokKind::LBrace, "{")?;
+                let base = self.scratch.len();
+                while !self.take(TokKind::RBrace) {
                     let l = self.token().loc;
                     let n = self.name()?;
                     let p = self.params()?;
-                    methods.push(self.function("Method", n.into(), l, p, false)?)
+                    let m = self.function(FnKind::Method, n, l, p, false)?;
+                    self.scratch.push(m);
                 }
-                return Ok(node!(
-                    "ClassDeclaration",
+                let methods = self.finish_list(base);
+                return Ok(self.tree.push_class(
                     loc,
-                    "name",
-                    name,
-                    "superClass",
-                    parent,
-                    "methods",
-                    methods
+                    ClassData {
+                        name: name_tok.text,
+                        super_class,
+                        methods,
+                    },
                 ));
             }
-            "return" | "throw" => {
-                let k = self.next()?.text.as_str();
-                let arg = if matches!(self.peek(), ";" | "}" | "<eof>") {
-                    Ast::NULL
+            TokKind::Return | TokKind::Throw => {
+                let is_return = self.peek() == TokKind::Return;
+                self.i += 1;
+                let arg = if matches!(self.peek(), TokKind::Semi | TokKind::RBrace | TokKind::End) {
+                    OptNodeId::NONE
                 } else {
-                    self.expr(0)?
+                    OptNodeId::some(self.expr(0)?)
                 };
-                node!(
-                    if k == "return" { "Return" } else { "Throw" },
+                self.tree.push_node(
                     loc,
-                    "argument",
-                    arg
+                    if is_return {
+                        NodeKind::Return(arg)
+                    } else {
+                        NodeKind::Throw(arg)
+                    },
                 )
             }
-            "break" | "continue" => {
-                let k = self.next()?.text.as_str();
-                node!(if k == "break" { "Break" } else { "Continue" }, loc)
+            TokKind::Break => {
+                self.i += 1;
+                self.tree.push_node(loc, NodeKind::Break)
             }
-            "if" | "while" => {
-                let k = self.next()?.text.as_str();
-                self.expect("(")?;
+            TokKind::Continue => {
+                self.i += 1;
+                self.tree.push_node(loc, NodeKind::Continue)
+            }
+            TokKind::If | TokKind::While => {
+                let is_while = self.peek() == TokKind::While;
+                self.i += 1;
+                self.expect(TokKind::LParen, "(")?;
                 let test = self.expr(0)?;
-                self.expect(")")?;
+                self.expect(TokKind::RParen, ")")?;
                 let b = self.block(self.prev().loc)?;
-                if k == "while" {
-                    return Ok(node!("While", loc, "test", test, "body", b));
+                if is_while {
+                    return Ok(self.tree.push_node(loc, NodeKind::While { test, body: b }));
                 }
-                let alt = if self.take("else") {
-                    self.block(self.prev().loc)?
+                let alternate = if self.take(TokKind::Else) {
+                    OptNodeId::some(self.block(self.prev().loc)?)
                 } else {
-                    Ast::NULL
+                    OptNodeId::NONE
                 };
-                return Ok(node!(
-                    "If",
+                return Ok(self.tree.push_node(
                     loc,
-                    "test",
-                    test,
-                    "consequent",
-                    b,
-                    "alternate",
-                    alt
+                    NodeKind::If {
+                        test,
+                        consequent: b,
+                        alternate,
+                    },
                 ));
             }
-            "for" => {
-                self.next()?;
-                self.expect("(")?;
-                let mut init = vec![];
-                if self.peek() != ";" {
-                    if matches!(self.peek(), "var" | "let" | "const") {
-                        init.push(self.declaration()?)
+            TokKind::For => {
+                self.i += 1;
+                self.expect(TokKind::LParen, "(")?;
+                let init_base = self.scratch.len();
+                if self.peek() != TokKind::Semi {
+                    let first = if var_kind_of(self.peek()).is_some() {
+                        self.declaration()?
                     } else {
-                        init.push(self.expr_stmt()?)
-                    }
-                    if self.take("of") {
+                        self.expr_stmt()?
+                    };
+                    if self.take(TokKind::Of) {
                         let iterable = self.expr(0)?;
-                        self.expect(")")?;
+                        self.expect(TokKind::RParen, ")")?;
                         let b = self.block(self.token().loc)?;
-                        let n = &init[0];
-                        return Ok(node!(
-                            "ForOf",
+                        let (kind, name) = match *self.tree.kind(first) {
+                            NodeKind::VariableDeclaration { kind, name, .. } => (Some(kind), name),
+                            NodeKind::ExpressionStatement(expr) => match *self.tree.kind(expr) {
+                                NodeKind::Identifier(name) => (None, name),
+                                _ => (None, StrRef::NONE),
+                            },
+                            _ => (None, StrRef::NONE),
+                        };
+                        return Ok(self.tree.push_for_of(
                             loc,
-                            "kind",
-                            n["kind"].scalar().clone(),
-                            "name",
-                            n.get("name")
-                                .unwrap_or(&n["expression"]["name"])
-                                .scalar()
-                                .clone(),
-                            "iterable",
-                            iterable,
-                            "body",
-                            b
+                            ForOfData {
+                                kind,
+                                name,
+                                iterable,
+                                body: b,
+                            },
                         ));
                     }
-                    while self.take(",") {
-                        init.push(self.expr_stmt()?)
+                    self.scratch.push(first);
+                    while self.take(TokKind::Comma) {
+                        let item = self.expr_stmt()?;
+                        self.scratch.push(item);
                     }
                 }
-                self.expect(";")?;
-                let test = if self.peek() == ";" {
-                    Ast::NULL
+                let init = self.finish_list(init_base);
+                self.expect(TokKind::Semi, ";")?;
+                let test = if self.peek() == TokKind::Semi {
+                    OptNodeId::NONE
                 } else {
-                    self.expr(0)?
+                    OptNodeId::some(self.expr(0)?)
                 };
-                self.expect(";")?;
-                let mut update = vec![];
-                self.take(";");
-                while self.peek() != ")" {
-                    update.push(self.expr_stmt()?);
-                    self.take(";");
-                    if !self.take(",") {
+                self.expect(TokKind::Semi, ";")?;
+                let update_base = self.scratch.len();
+                self.take(TokKind::Semi);
+                while self.peek() != TokKind::RParen {
+                    let item = self.expr_stmt()?;
+                    self.scratch.push(item);
+                    self.take(TokKind::Semi);
+                    if !self.take(TokKind::Comma) {
                         break;
                     }
                 }
-                self.expect(")")?;
-                let b = self.block(self.token().loc)?;
-                return Ok(node!(
-                    "For", loc, "init", init, "test", test, "update", update, "body", b
-                ));
-            }
-            "switch" => {
-                self.next()?;
-                self.expect("(")?;
-                let d = self.expr(0)?;
-                self.expect(")")?;
-                self.expect("{")?;
-                let mut cases = vec![];
-                while !self.take("}") {
-                    let mut l = self.token().loc;
-                    let test = if self.take("case") {
-                        self.expr(0)?
-                    } else {
-                        self.expect("default")?;
-                        l = self.token().loc;
-                        Ast::NULL
-                    };
-                    self.expect(":")?;
-                    let mut body = vec![];
-                    while !matches!(self.peek(), "case" | "default" | "}") {
-                        body.push(self.statement()?)
-                    }
-                    cases.push(node!("SwitchCase", l, "test", test, "body", body))
-                }
-                return Ok(node!("Switch", loc, "discriminant", d, "cases", cases));
-            }
-            "try" => {
-                self.next()?;
-                let b = self.block(self.token().loc)?;
-                let (mut param, mut handler, mut fin) = (Ast::NULL, Ast::NULL, Ast::NULL);
-                if self.take("catch") {
-                    let l = self.prev().loc;
-                    if self.take("(") {
-                        param = self.name()?.into();
-                        self.expect(")")?;
-                    }
-                    handler = self.block(l)?
-                }
-                if self.take("finally") {
-                    fin = self.block(self.prev().loc)?
-                }
-                if fin.is_null() && handler.is_null() {
-                    return Err(self.error("Expected catch or finally"));
-                }
-                return Ok(node!(
-                    "Try",
+                let update = self.finish_list(update_base);
+                self.expect(TokKind::RParen, ")")?;
+                let body = self.block(self.token().loc)?;
+                return Ok(self.tree.push_for(
                     loc,
-                    "block",
-                    b,
-                    "param",
-                    param,
-                    "handler",
-                    handler,
-                    "finalizer",
-                    fin
+                    ForData {
+                        init,
+                        test,
+                        update,
+                        body,
+                    },
                 ));
             }
-            "{" => return self.block(loc),
+            TokKind::Switch => {
+                self.i += 1;
+                self.expect(TokKind::LParen, "(")?;
+                let discriminant = self.expr(0)?;
+                self.expect(TokKind::RParen, ")")?;
+                self.expect(TokKind::LBrace, "{")?;
+                let cases_base = self.scratch.len();
+                while !self.take(TokKind::RBrace) {
+                    let mut l = self.token().loc;
+                    let test = if self.take(TokKind::Case) {
+                        OptNodeId::some(self.expr(0)?)
+                    } else {
+                        self.expect(TokKind::Default, "default")?;
+                        l = self.token().loc;
+                        OptNodeId::NONE
+                    };
+                    self.expect(TokKind::Colon, ":")?;
+                    let body_base = self.scratch.len();
+                    while !matches!(
+                        self.peek(),
+                        TokKind::Case | TokKind::Default | TokKind::RBrace
+                    ) {
+                        let stmt = self.statement()?;
+                        self.scratch.push(stmt);
+                    }
+                    let body = self.finish_list(body_base);
+                    let case_node = self.tree.push_node(l, NodeKind::SwitchCase { test, body });
+                    self.scratch.push(case_node);
+                }
+                let cases = self.finish_list(cases_base);
+                return Ok(self.tree.push_node(
+                    loc,
+                    NodeKind::Switch {
+                        discriminant,
+                        cases,
+                    },
+                ));
+            }
+            TokKind::Try => {
+                self.i += 1;
+                let block = self.block(self.token().loc)?;
+                let (mut param, mut handler, mut finalizer) =
+                    (StrRef::NONE, OptNodeId::NONE, OptNodeId::NONE);
+                if self.take(TokKind::Catch) {
+                    let l = self.prev().loc;
+                    if self.take(TokKind::LParen) {
+                        param = self.name()?;
+                        self.expect(TokKind::RParen, ")")?;
+                    }
+                    handler = OptNodeId::some(self.block(l)?);
+                }
+                if self.take(TokKind::Finally) {
+                    finalizer = OptNodeId::some(self.block(self.prev().loc)?);
+                }
+                if finalizer.is_none() && handler.is_none() {
+                    self.fail("Expected catch or finally")?;
+                }
+                return Ok(self.tree.push_try(
+                    loc,
+                    TryData {
+                        block,
+                        param,
+                        handler,
+                        finalizer,
+                    },
+                ));
+            }
+            TokKind::LBrace => return self.block(loc),
             _ => self.expr_stmt()?,
         };
-        if !self.take(";") && !matches!(self.peek(), "}" | "<eof>" | "else") {
-            return Err(self.error("Parse expression failed: expected ;"));
+        if !self.take(TokKind::Semi)
+            && !matches!(self.peek(), TokKind::RBrace | TokKind::End | TokKind::Else)
+        {
+            self.fail("Parse expression failed: expected ;")?;
         }
         Ok(v)
     }
-    fn args(&mut self) -> Result<Vec<Ast>> {
+
+    fn args(&mut self) -> PResult<ListSpan> {
         let key = self.array_key;
         self.array_key = false;
         let r = self.args_inner();
         self.array_key = key;
         r
     }
-    fn args_inner(&mut self) -> Result<Vec<Ast>> {
-        let mut args = vec![];
-        self.expect("(")?;
-        while !self.take(")") {
-            args.push(self.expr(0)?);
-            if !self.take(",") {
-                self.expect(")")?;
+
+    fn args_inner(&mut self) -> PResult<ListSpan> {
+        self.expect(TokKind::LParen, "(")?;
+        let base = self.scratch.len();
+        while !self.take(TokKind::RParen) {
+            let arg = self.expr(0)?;
+            self.scratch.push(arg);
+            if !self.take(TokKind::Comma) {
+                self.expect(TokKind::RParen, ")")?;
                 break;
             }
         }
-        Ok(args)
+        Ok(self.finish_list(base))
     }
-    fn primary(&mut self) -> Result<Ast> {
-        if self.peek() == "<eof>" {
-            return Err(MslangError::at(
-                error_code::ParseError,
-                "Parse expression failed",
-                &self.prev().loc,
-            ));
+
+    /// Zero-allocation lookahead after `(` to detect `(...) =>` before invoking `params`.
+    #[inline]
+    fn is_arrow_params(&self) -> bool {
+        let tokens = self.tokens;
+        let mut j = self.i;
+        let first = tokens[j].kind;
+        if first == TokKind::RParen {
+            return tokens.get(j + 1).is_some_and(|t| t.kind == TokKind::Arrow);
+        }
+        if first != TokKind::DotDotDot && !first.is_name() {
+            return false;
+        }
+        loop {
+            if tokens[j].kind == TokKind::DotDotDot {
+                j += 1;
+            }
+            if !tokens[j].kind.is_name() {
+                return false;
+            }
+            j += 1;
+            if tokens[j].kind == TokKind::Assign {
+                j += 1;
+                let mut depth = 0u32;
+                loop {
+                    match tokens[j].kind {
+                        TokKind::End => return false,
+                        TokKind::LParen | TokKind::LBracket | TokKind::LBrace => depth += 1,
+                        TokKind::RParen => {
+                            if depth == 0 {
+                                break;
+                            }
+                            depth -= 1;
+                        }
+                        TokKind::RBracket | TokKind::RBrace => {
+                            if depth == 0 {
+                                return false;
+                            }
+                            depth -= 1;
+                        }
+                        TokKind::Comma if depth == 0 => break,
+                        _ => {}
+                    }
+                    j += 1;
+                }
+            }
+            match tokens[j].kind {
+                TokKind::Comma => {
+                    j += 1;
+                    if tokens[j].kind == TokKind::RParen {
+                        return tokens.get(j + 1).is_some_and(|t| t.kind == TokKind::Arrow);
+                    }
+                }
+                TokKind::RParen => {
+                    return tokens.get(j + 1).is_some_and(|t| t.kind == TokKind::Arrow);
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    fn primary(&mut self) -> PResult<NodeId> {
+        if self.peek() == TokKind::End {
+            let prev_loc = self.prev().loc;
+            self.fail_at("Parse expression failed", &prev_loc)?;
+            unreachable!();
         }
         let t = self.next()?;
         let loc = t.loc;
-        let s = t.text.as_str();
-        if t.kind == Kind::String {
-            return Ok(node!("Literal", loc, "value", s));
-        }
-        if t.kind == Kind::Number {
-            let value = s
-                .parse::<i64>()
-                .map(Json::from)
-                .unwrap_or_else(|_| Json::from(s.parse::<f64>().unwrap()));
-            return Ok(node!("Literal", loc, "value", value));
-        }
-        let v = match s {
-            "true" | "false" | "null" => {
-                node!(
-                    "Literal",
-                    loc,
-                    "value",
-                    match s {
-                        "true" => Json::Bool(true),
-                        "false" => Json::Bool(false),
-                        _ => Json::Null,
-                    }
-                )
-            }
-            "clone" | "die" | "empty" | "abstract" | "private" | "goto" | "protected"
-            | "foreach" | "static" | "public" | "delete" | "unset" => {
-                return Err(MslangError::at(
-                    error_code::ParseError,
-                    &format!("Using reserved word \"{s}\""),
-                    &loc,
-                ));
-            }
-            "this" => node!("This", loc),
-            "new" => {
-                let l = self.token().loc;
-                let n = self.name()?;
-                let args = self.args()?;
-                node!("New", l, "callee", n, "arguments", args)
-            }
-            "super" => {
-                let m = if self.take(".") {
-                    Ast::from(self.name()?)
+        let v = match t.kind {
+            TokKind::Ident => {
+                if !self.array_key && self.take(TokKind::Arrow) {
+                    let p = self.tree.push_node(
+                        loc,
+                        NodeKind::Param {
+                            name: t.text,
+                            rest: false,
+                            default: OptNodeId::NONE,
+                        },
+                    );
+                    let params = self.tree.push_list(&[p]);
+                    self.function(FnKind::Function, StrRef::NONE, loc, params, true)?
                 } else {
-                    Ast::NULL
+                    self.tree.push_node(loc, NodeKind::Identifier(t.text))
+                }
+            }
+            TokKind::Number => match self.nums[t.text.raw_start()] {
+                NumLit::Int(n) => self.tree.push_node(loc, NodeKind::LitInt(n)),
+                NumLit::Float(f) => self.tree.push_node(loc, NodeKind::LitFloat(f)),
+            },
+            TokKind::String => self.tree.push_node(loc, NodeKind::LitStr(t.text)),
+            TokKind::True => self.tree.push_node(loc, NodeKind::LitBool(true)),
+            TokKind::False => self.tree.push_node(loc, NodeKind::LitBool(false)),
+            TokKind::Null => self.tree.push_node(loc, NodeKind::LitNull),
+            TokKind::This => self.tree.push_node(loc, NodeKind::This),
+            TokKind::New => {
+                let l = self.token().loc;
+                let callee = self.name()?;
+                let arguments = self.args()?;
+                self.tree.push_node(l, NodeKind::New { callee, arguments })
+            }
+            TokKind::Super => {
+                let method = if self.take(TokKind::Dot) {
+                    self.name()?
+                } else {
+                    StrRef::NONE
                 };
-                let l = if m.is_null() {
+                let mut l = if method.is_none() {
                     self.token().loc
                 } else {
                     self.prev().loc
                 };
-                let l = if !m.is_null() {
-                    let mut l = l;
+                if !method.is_none() {
                     l.column -= 1;
-                    l
-                } else {
-                    l
-                };
-                let a = self.args()?;
-                node!("SuperCall", l, "method", m, "arguments", a)
+                }
+                let arguments = self.args()?;
+                self.tree
+                    .push_node(l, NodeKind::SuperCall { method, arguments })
             }
-            "exists" => {
-                self.expect("(")?;
+            TokKind::Exists => {
+                self.expect(TokKind::LParen, "(")?;
                 let a = self.expr(0)?;
-                self.expect(")")?;
-                node!("Exists", loc, "argument", a)
+                self.expect(TokKind::RParen, ")")?;
+                self.tree.push_node(loc, NodeKind::Exists(a))
             }
-            "function" => {
-                let name = if self.peek() == "(" {
-                    Ast::NULL
+            TokKind::Function => {
+                let name = if self.peek() == TokKind::LParen {
+                    StrRef::NONE
                 } else {
-                    self.name()?.into()
+                    self.name()?
                 };
                 let p = self.params()?;
-                self.function("Function", name, loc, p, false)?
+                self.function(FnKind::Function, name, loc, p, false)?
             }
-            "(" => {
-                let save = self.i;
-                self.i -= 1;
-                let p = self.params();
-                if let Ok(params) = p
-                    && self.take("=>")
-                {
-                    return self.function("Function", Ast::NULL, loc, params, true);
+            TokKind::LParen => {
+                if self.is_arrow_params() {
+                    let save_i = self.i;
+                    let save_nodes = self.tree.nodes.len();
+                    let save_lists = self.tree.lists.len();
+                    let save_extra = self.tree.extra.len();
+                    let save_fns = self.tree.functions.len();
+                    let save_classes = self.tree.classes.len();
+                    let save_fors = self.tree.fors.len();
+                    let save_for_ofs = self.tree.for_ofs.len();
+                    let save_tries = self.tree.tries.len();
+                    let save_scratch = self.scratch.len();
+                    if let Ok(params) = self.params_after_lparen()
+                        && self.take(TokKind::Arrow)
+                    {
+                        return self.function(FnKind::Function, StrRef::NONE, loc, params, true);
+                    }
+                    self.err = None;
+                    self.i = save_i;
+                    self.tree.nodes.truncate(save_nodes);
+                    self.tree.lists.truncate(save_lists);
+                    self.tree.extra.truncate(save_extra);
+                    self.tree.functions.truncate(save_fns);
+                    self.tree.classes.truncate(save_classes);
+                    self.tree.fors.truncate(save_fors);
+                    self.tree.for_ofs.truncate(save_for_ofs);
+                    self.tree.tries.truncate(save_tries);
+                    self.scratch.truncate(save_scratch);
                 }
-                self.i = save;
                 let key = self.array_key;
                 self.array_key = false;
-                if self.peek() == ")" {
-                    return Err(MslangError::at(
-                        error_code::ParseError,
-                        "Parse expression failed",
-                        &loc,
-                    ));
+                if self.peek() == TokKind::RParen {
+                    self.fail_at("Parse expression failed", &loc)?;
                 }
                 let v = self.expr(0)?;
                 self.array_key = key;
-                if self.peek() == ";" {
-                    return Err(MslangError::at(
-                        error_code::ParseError,
+                if self.peek() == TokKind::Semi {
+                    self.fail_at(
                         "Parse lexer expression failed, found token ltSemicolon expected ltRPar",
                         &loc,
-                    ));
+                    )?;
                 }
-                self.expect(")")?;
+                self.expect(TokKind::RParen, ")")?;
                 v
             }
-            "[" => {
-                let mut elems = vec![];
-                while !self.take("]") {
+            TokKind::LBracket => {
+                let base = self.scratch.len();
+                while !self.take(TokKind::RBracket) {
                     let old = self.array_key;
                     self.array_key = true;
                     let k = self.expr(0)?;
                     self.array_key = old;
-                    elems.push(if self.take("=>") {
-                        node!("KeyedElement", k.span(), "key", k, "value", self.expr(0)?)
+                    let elem = if self.take(TokKind::Arrow) {
+                        let span = self.tree.span(k);
+                        let val = self.expr(0)?;
+                        self.tree
+                            .push_node(span, NodeKind::KeyedElement { key: k, value: val })
                     } else {
                         k
-                    });
-                    if !self.take(",") {
-                        self.expect("]")?;
+                    };
+                    self.scratch.push(elem);
+                    if !self.take(TokKind::Comma) {
+                        self.expect(TokKind::RBracket, "]")?;
                         break;
                     }
                 }
-                node!("Array", loc, "elements", elems)
+                let elems = self.finish_list(base);
+                self.tree.push_node(loc, NodeKind::Array(elems))
             }
-            "{" => {
-                let mut props = vec![];
-                while !self.take("}") {
-                    let key = self.next()?;
-                    self.expect(":")?;
+            TokKind::LBrace => {
+                let base = self.scratch.len();
+                while !self.take(TokKind::RBrace) {
+                    let key_tok = self.next()?;
+                    let key_ref = if key_tok.kind == TokKind::Number {
+                        let s = match self.nums[key_tok.text.raw_start()] {
+                            NumLit::Int(n) => n.to_string(),
+                            NumLit::Float(f) => f.to_string(),
+                        };
+                        self.tree.push_extra_str(&s)
+                    } else {
+                        key_tok.text
+                    };
+                    self.expect(TokKind::Colon, ":")?;
                     let l = self.prev().loc;
-                    let v = self.expr(0)?;
-                    props.push(node!("Property", l, "key", key.text.as_str(), "value", v));
-                    if !self.take(",") {
-                        self.expect("}")?;
+                    let value = self.expr(0)?;
+                    let prop = self.tree.push_node(
+                        l,
+                        NodeKind::Property {
+                            key: key_ref,
+                            value,
+                        },
+                    );
+                    self.scratch.push(prop);
+                    if !self.take(TokKind::Comma) {
+                        self.expect(TokKind::RBrace, "}")?;
                         break;
                     }
                 }
-                node!("Object", loc, "properties", props)
+                let props = self.finish_list(base);
+                self.tree.push_node(loc, NodeKind::Object(props))
             }
-            "-" | "+" | "!" | "typeof" | "++" | "--" | "..." => {
+            TokKind::Minus
+            | TokKind::Plus
+            | TokKind::Bang
+            | TokKind::Typeof
+            | TokKind::PlusPlus
+            | TokKind::MinusMinus
+            | TokKind::DotDotDot => {
                 let a = self.expr(15)?;
-                if matches!(s, "++" | "--") && optional_target(&a) {
-                    return Err(self.error("Optional chain is read only"));
+                if matches!(t.kind, TokKind::PlusPlus | TokKind::MinusMinus)
+                    && optional_target(&self.tree, a)
+                {
+                    self.fail("Optional chain is read only")?;
                 }
-                let l = loc.through(a.span());
-                match s {
-                    "..." => node!("Spread", loc, "argument", a),
-                    "++" | "--" => node!("Update", l, "operator", s, "prefix", true, "argument", a),
-                    _ => node!("Unary", l, "operator", s, "argument", a),
+                let l = loc.through(self.tree.span(a));
+                match t.kind {
+                    TokKind::DotDotDot => self.tree.push_node(loc, NodeKind::Spread(a)),
+                    TokKind::PlusPlus => self.tree.push_node(
+                        l,
+                        NodeKind::Update {
+                            op: UpdateOp::Inc,
+                            prefix: true,
+                            arg: a,
+                        },
+                    ),
+                    TokKind::MinusMinus => self.tree.push_node(
+                        l,
+                        NodeKind::Update {
+                            op: UpdateOp::Dec,
+                            prefix: true,
+                            arg: a,
+                        },
+                    ),
+                    TokKind::Minus => self.tree.push_node(
+                        l,
+                        NodeKind::Unary {
+                            op: UnaryOp::Neg,
+                            arg: a,
+                        },
+                    ),
+                    TokKind::Plus => self.tree.push_node(
+                        l,
+                        NodeKind::Unary {
+                            op: UnaryOp::Pos,
+                            arg: a,
+                        },
+                    ),
+                    TokKind::Bang => self.tree.push_node(
+                        l,
+                        NodeKind::Unary {
+                            op: UnaryOp::Not,
+                            arg: a,
+                        },
+                    ),
+                    TokKind::Typeof => self.tree.push_node(
+                        l,
+                        NodeKind::Unary {
+                            op: UnaryOp::Typeof,
+                            arg: a,
+                        },
+                    ),
+                    _ => unreachable!(),
                 }
             }
-            _ if t.kind == Kind::Name && s != "class" => {
-                if reserved_word(s) {
-                    return Err(MslangError::at(
-                        error_code::ParseError,
-                        &format!("Using reserved word \"{s}\""),
-                        &loc,
-                    ));
+            TokKind::Class => {
+                self.fail_at("Parse expression failed", &loc)?;
+                unreachable!();
+            }
+            k if k.is_name() => {
+                if self.is_token_reserved(t) {
+                    let msg = format!("Using reserved word \"{}\"", self.str(t.text));
+                    self.fail_at(&msg, &loc)?;
                 }
-                if !self.array_key && self.take("=>") {
-                    let p = node!("Param", loc, "name", s, "default", Ast::NULL, "rest", false);
-                    self.function("Function", Ast::NULL, loc, vec![p], true)?
+                if !self.array_key && self.take(TokKind::Arrow) {
+                    let p = self.tree.push_node(
+                        loc,
+                        NodeKind::Param {
+                            name: t.text,
+                            rest: false,
+                            default: OptNodeId::NONE,
+                        },
+                    );
+                    let params = self.tree.push_list(&[p]);
+                    self.function(FnKind::Function, StrRef::NONE, loc, params, true)?
                 } else {
-                    node!("Identifier", loc, "name", s)
+                    self.tree.push_node(loc, NodeKind::Identifier(t.text))
                 }
             }
             _ => {
-                return Err(MslangError::at(
-                    error_code::ParseError,
-                    "Parse expression failed",
-                    &loc,
-                ));
+                self.fail_at("Parse expression failed", &loc)?;
+                unreachable!();
             }
         };
         Ok(v)
     }
-    fn expr(&mut self, min: u8) -> Result<Ast> {
+
+    fn expr(&mut self, min: u8) -> PResult<NodeId> {
         self.depth += 1;
-        if self.depth > 128 || self.stack.exhausted() {
-            return Err(self.error("Nesting limit exceeded"));
+        if self.depth > 128 || ((self.depth & 7) == 0 && self.stack.exhausted()) {
+            self.fail("Nesting limit exceeded")?;
         }
         let v = self.expression_inner(min);
         self.depth -= 1;
         v
     }
-    fn expression_inner(&mut self, min: u8) -> Result<Ast> {
-        let grouped = self.peek() == "(";
+
+    fn expression_inner(&mut self, min: u8) -> PResult<NodeId> {
+        let grouped = self.peek() == TokKind::LParen;
         let mut v = self.primary()?;
-        if !grouped && min > 1 && v["arrow"].scalar() == true {
-            return Err(self.error("Unexpected ltArraySeparator"));
+        if !grouped
+            && min > 1
+            && let NodeKind::Function(idx) = *self.tree.kind(v)
+            && self.tree.fn_data(idx).arrow
+        {
+            self.fail("Unexpected ltArraySeparator")?;
         }
         loop {
-            let start = v.span();
+            let start = self.tree.span(v);
             match self.peek() {
-                "." | "?." | "::" | "[" => {
-                    let opt = self.take("?.");
-                    let ns = self.take("::");
-                    let (k, computed, end) = if self.take("[") {
-                        let l = self.prev().loc;
+                TokKind::Dot | TokKind::QuestionDot | TokKind::ColonColon | TokKind::LBracket => {
+                    let opt = self.take(TokKind::QuestionDot);
+                    let ns = self.take(TokKind::ColonColon);
+                    if self.take(TokKind::LBracket) {
+                        let l_bracket = self.prev().loc;
                         let k = self.expr(0)?;
-                        self.expect("]")?;
-                        (k, true, l)
+                        self.expect(TokKind::RBracket, "]")?;
+                        let l = if ns { start } else { start.through(l_bracket) };
+                        v = self.tree.push_node(
+                            l,
+                            NodeKind::MemberComputed {
+                                object: v,
+                                property: k,
+                                optional: opt,
+                            },
+                        );
                     } else {
                         if !opt && !ns {
-                            self.expect(".")?
+                            self.expect(TokKind::Dot, ".")?;
                         }
                         let name = self.name()?;
-                        (Ast::from(name), false, self.prev().loc)
-                    };
-                    let call = !computed && self.peek() == "(";
-                    let l = if ns {
-                        start
-                    } else if call || (!computed && self.peek() == "=") {
-                        start.through(self.token().loc)
-                    } else {
-                        start.through(end)
-                    };
-                    v = node!(
-                        "Member",
-                        l,
-                        "object",
-                        v,
-                        "computed",
-                        computed,
-                        "optional",
-                        opt && !call,
-                        "property",
-                        k
-                    );
-                    if call {
-                        let a = self.args()?;
-                        v = node!("Call", l, "callee", v, "optional", opt, "arguments", a)
+                        let end = self.prev().loc;
+                        let call = self.peek() == TokKind::LParen;
+                        let l = if ns {
+                            start
+                        } else if call || self.peek() == TokKind::Assign {
+                            start.through(self.token().loc)
+                        } else {
+                            start.through(end)
+                        };
+                        v = self.tree.push_node(
+                            l,
+                            NodeKind::MemberIdent {
+                                object: v,
+                                property: name,
+                                optional: opt && !call,
+                            },
+                        );
+                        if call {
+                            let arguments = self.args()?;
+                            v = self.tree.push_node(
+                                l,
+                                NodeKind::Call {
+                                    callee: v,
+                                    optional: opt,
+                                    arguments,
+                                },
+                            );
+                        }
                     }
                     continue;
                 }
-                "(" => {
+                TokKind::LParen => {
                     let opening = self.token().loc;
-                    let l = if v.kind() == "Identifier" {
-                        v.relocate(opening);
+                    let l = if matches!(self.tree.kind(v), NodeKind::Identifier(_)) {
+                        self.tree.relocate(v, opening);
                         opening
                     } else {
                         start.through(opening)
                     };
-                    let a = self.args()?;
-                    v = node!("Call", l, "callee", v, "arguments", a, "optional", false);
+                    let arguments = self.args()?;
+                    v = self.tree.push_node(
+                        l,
+                        NodeKind::Call {
+                            callee: v,
+                            arguments,
+                            optional: false,
+                        },
+                    );
                     continue;
                 }
-                "++" | "--" => {
-                    if optional_target(&v) {
-                        return Err(self.error("Optional chain is read only"));
+                TokKind::PlusPlus | TokKind::MinusMinus => {
+                    if optional_target(&self.tree, v) {
+                        self.fail("Optional chain is read only")?;
                     }
                     let t = self.next()?;
                     let l = start.through(t.loc);
-                    v = node!(
-                        "Update",
+                    let op = if t.kind == TokKind::PlusPlus {
+                        UpdateOp::Inc
+                    } else {
+                        UpdateOp::Dec
+                    };
+                    v = self.tree.push_node(
                         l,
-                        "operator",
-                        t.text.as_str(),
-                        "prefix",
-                        false,
-                        "argument",
-                        v
+                        NodeKind::Update {
+                            op,
+                            prefix: false,
+                            arg: v,
+                        },
                     );
                     continue;
                 }
                 _ => {}
             }
-            let prec = match self.peek() {
-                "=" | "+=" | "-=" | "*=" | "/=" | "%=" => 1,
-                "?" => 2,
-                "??" => 3,
-                "||" => 4,
-                "&&" => 5,
-                "|" => 6,
-                "^" => 7,
-                "&" => 8,
-                "==" | "!=" => 9,
-                "<" | ">" | "<=" | ">=" | "instanceof" => 10,
-                "<<" | ">>" | ">>>" => 11,
-                "+" | "-" => 12,
-                "*" | "/" | "%" => 13,
+
+            let op_tok = self.peek();
+            let prec: u8 = match op_tok {
+                TokKind::Assign
+                | TokKind::PlusAssign
+                | TokKind::MinusAssign
+                | TokKind::StarAssign
+                | TokKind::SlashAssign
+                | TokKind::PercentAssign => 1,
+                TokKind::Question => 2,
+                TokKind::QuestionQuestion => 3,
+                TokKind::OrOr => 4,
+                TokKind::AndAnd => 5,
+                TokKind::BitOr => 6,
+                TokKind::BitXor => 7,
+                TokKind::BitAnd => 8,
+                TokKind::Eq | TokKind::Neq => 9,
+                TokKind::Lt | TokKind::Gt | TokKind::Le | TokKind::Ge | TokKind::Instanceof => 10,
+                TokKind::Shl | TokKind::Shr | TokKind::Ushr => 11,
+                TokKind::Plus | TokKind::Minus => 12,
+                TokKind::Star | TokKind::Slash | TokKind::Percent => 13,
                 _ => break,
             };
             if prec < min {
                 break;
             }
             let operator_token = self.next()?;
-            let op = operator_token.text.as_str();
-            if matches!(self.peek(), "<eof>" | ";" | "}" | ")" | "]") {
-                return Err(MslangError::at(
-                    error_code::ParseError,
-                    "Parse expression failed",
-                    &operator_token.loc,
-                ));
+            if matches!(
+                self.peek(),
+                TokKind::End
+                    | TokKind::Semi
+                    | TokKind::RBrace
+                    | TokKind::RParen
+                    | TokKind::RBracket
+            ) {
+                self.fail_at("Parse expression failed", &operator_token.loc)?;
             }
-            if op == "?" {
+            if op_tok == TokKind::Question {
                 let yes = self.expr(0)?;
-                self.expect(":")?;
+                self.expect(TokKind::Colon, ":")?;
                 let no = self.expr(2)?;
                 let l = self.token().loc;
-                v = node!(
-                    "Conditional",
+                v = self.tree.push_node(
                     l,
-                    "test",
-                    v,
-                    "consequent",
-                    yes,
-                    "alternate",
-                    no
+                    NodeKind::Conditional {
+                        test: v,
+                        consequent: yes,
+                        alternate: no,
+                    },
                 );
                 continue;
             }
             let rhs = self.expr(if prec == 1 { prec } else { prec + 1 })?;
             if prec == 1 {
-                if v.kind() == "Literal"
-                    && (v["value"].scalar().is_null() || v["value"].scalar().is_boolean())
+                let lit_name = match *self.tree.kind(v) {
+                    NodeKind::LitNull => Some("null"),
+                    NodeKind::LitBool(true) => Some("true"),
+                    NodeKind::LitBool(false) => Some("false"),
+                    _ => None,
+                };
+                if let Some(name) = lit_name {
+                    let r = self.tree.push_extra_str(name);
+                    v = self.tree.push_node(start, NodeKind::Identifier(r));
+                }
+                if optional_target(&self.tree, v)
+                    || !matches!(
+                        self.tree.kind(v),
+                        NodeKind::Identifier(_)
+                            | NodeKind::MemberIdent { .. }
+                            | NodeKind::MemberComputed { .. }
+                    )
                 {
-                    v = node!("Identifier", start, "name", v["value"].scalar().to_string())
+                    self.fail("Invalid assignment target")?;
                 }
-                if optional_target(&v) || !matches!(v.kind(), "Identifier" | "Member") {
-                    return Err(self.error("Invalid assignment target"));
-                }
-                v = node!(
-                    "Assignment",
+                let op = match op_tok {
+                    TokKind::Assign => AssignOp::Assign,
+                    TokKind::PlusAssign => AssignOp::AddAssign,
+                    TokKind::MinusAssign => AssignOp::SubAssign,
+                    TokKind::StarAssign => AssignOp::MulAssign,
+                    TokKind::SlashAssign => AssignOp::DivAssign,
+                    TokKind::PercentAssign => AssignOp::ModAssign,
+                    _ => unreachable!(),
+                };
+                v = self.tree.push_node(
                     start,
-                    "operator",
-                    op,
-                    "target",
-                    v,
-                    "value",
-                    rhs
-                )
-            } else {
-                let l = start.through(rhs.span());
-                v = node!(
-                    if matches!(op, "&&" | "||" | "??") {
-                        "Logical"
-                    } else {
-                        "Binary"
+                    NodeKind::Assignment {
+                        op,
+                        target: v,
+                        value: rhs,
                     },
-                    l,
-                    "operator",
-                    op,
-                    "left",
-                    v,
-                    "right",
-                    rhs
-                )
+                );
+            } else {
+                let l = start.through(self.tree.span(rhs));
+                let kind = match op_tok {
+                    TokKind::AndAnd => NodeKind::Logical {
+                        op: LogicalOp::And,
+                        left: v,
+                        right: rhs,
+                    },
+                    TokKind::OrOr => NodeKind::Logical {
+                        op: LogicalOp::Or,
+                        left: v,
+                        right: rhs,
+                    },
+                    TokKind::QuestionQuestion => NodeKind::Logical {
+                        op: LogicalOp::Nullish,
+                        left: v,
+                        right: rhs,
+                    },
+                    _ => {
+                        let op = match op_tok {
+                            TokKind::Plus => BinOp::Add,
+                            TokKind::Minus => BinOp::Sub,
+                            TokKind::Star => BinOp::Mul,
+                            TokKind::Slash => BinOp::Div,
+                            TokKind::Percent => BinOp::Mod,
+                            TokKind::BitAnd => BinOp::BitAnd,
+                            TokKind::BitOr => BinOp::BitOr,
+                            TokKind::BitXor => BinOp::BitXor,
+                            TokKind::Shl => BinOp::Shl,
+                            TokKind::Shr => BinOp::Shr,
+                            TokKind::Ushr => BinOp::Ushr,
+                            TokKind::Eq => BinOp::Eq,
+                            TokKind::Neq => BinOp::Neq,
+                            TokKind::Lt => BinOp::Lt,
+                            TokKind::Gt => BinOp::Gt,
+                            TokKind::Le => BinOp::Le,
+                            TokKind::Ge => BinOp::Ge,
+                            TokKind::Instanceof => BinOp::Instanceof,
+                            _ => unreachable!(),
+                        };
+                        NodeKind::Binary {
+                            op,
+                            left: v,
+                            right: rhs,
+                        }
+                    }
+                };
+                v = self.tree.push_node(l, kind);
             }
         }
         Ok(v)
     }
 }
 
-fn optional_target(n: &Ast) -> bool {
-    let mut node = n;
-    while node.kind() == "Member" {
-        if node["optional"].scalar() == true {
-            return true;
+fn optional_target(tree: &SyntaxTree, mut id: NodeId) -> bool {
+    loop {
+        match *tree.kind(id) {
+            NodeKind::MemberIdent {
+                object, optional, ..
+            }
+            | NodeKind::MemberComputed {
+                object, optional, ..
+            } => {
+                if optional {
+                    return true;
+                }
+                id = object;
+            }
+            _ => return false,
         }
-        node = &node["object"];
     }
-    false
 }

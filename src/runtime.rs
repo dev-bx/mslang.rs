@@ -1,5 +1,8 @@
 use crate::constants::error_code;
-use crate::syntax::Ast;
+use crate::syntax::{
+    BinOp, FnKind, ListSpan, LogicalOp, NodeId, NodeKind, OptNodeId, Root, SyntaxTree, UnaryOp,
+    VarKind,
+};
 use crate::{MslangError, ParsedScript, Result};
 #[cfg(not(target_arch = "wasm32"))]
 use chrono::Utc;
@@ -440,11 +443,9 @@ impl<'a> Context<'a> {
         }
         let mut vm = Vm::new(self)?;
         vm.allocated = bytes;
-        let root = &self.script.ast.root;
-        let result = if self.script.is_expression() {
-            vm.eval(root, 0)
-        } else {
-            vm.function_body(root, 0)
+        let result = match self.script.ast.root {
+            Root::Expression(id) => vm.eval(id, 0),
+            Root::Program(list) => vm.function_body(list, 0),
         };
         let out = match result {
             Ok(_) if !self.script.is_expression() => Ok(Value::Void),
@@ -535,12 +536,6 @@ impl From<MslangError> for Signal {
 pub(crate) fn error(code: &str, msg: impl Into<String>) -> Signal {
     MslangError::new(code, msg).into()
 }
-pub(crate) fn arr(v: &Ast) -> &[Ast] {
-    v.list().unwrap_or_default()
-}
-pub(crate) fn s(v: &Ast) -> &str {
-    v.scalar().as_str().unwrap_or_default()
-}
 #[derive(Default)]
 pub(crate) struct Object {
     pub list: bool,
@@ -605,14 +600,15 @@ struct Scope {
     function: bool,
     captured: bool,
 }
-#[derive(Clone)]
-struct Function<'a> {
-    node: &'a Ast,
+#[derive(Clone, Copy)]
+struct Function {
+    node: NodeId,
     env: usize,
     owner: Option<usize>,
 }
 pub(crate) struct Vm<'a> {
     owner: Arc<()>,
+    tree: &'a SyntaxTree,
     pub(crate) stack: crate::StackBudget,
     host_objects: HashMap<String, &'a dyn HostObject>,
     hosts: HashMap<String, Callback<'a>>,
@@ -624,8 +620,8 @@ pub(crate) struct Vm<'a> {
     limit_time_ms: u64,
     scopes: Vec<Scope>,
     pub objects: Vec<Object>,
-    functions: Vec<Function<'a>>,
-    classes: Vec<(&'a Ast, usize)>,
+    functions: Vec<Function>,
+    classes: Vec<(NodeId, usize)>,
     steps: u64,
     allocated: u64,
     started: RunClock,
@@ -645,6 +641,7 @@ impl<'a> Vm<'a> {
         let timezone = ctx.timezone_offset_minutes();
         let mut v = Self {
             owner: Arc::new(()),
+            tree: &ctx.script.ast,
             stack: crate::StackBudget::new(),
             timezone,
             config: ctx.config.clone(),
@@ -965,63 +962,88 @@ impl<'a> Vm<'a> {
             _ => v.typename().into(),
         }
     }
-    fn function(&mut self, node: &'a Ast, env: usize, owner: Option<usize>) -> V {
+    fn function(&mut self, node: NodeId, env: usize, owner: Option<usize>) -> V {
         self.capture(env);
         self.functions.push(Function { node, env, owner });
         V::Fn(self.functions.len() - 1)
     }
-    fn function_body(&mut self, body: &'a Ast, env: usize) -> Run<V> {
-        let mut pending = vec![body];
-        while let Some(node) = pending.pop() {
-            if let Some(nodes) = node.list() {
-                pending.extend(nodes.iter());
-                continue;
-            }
-            match node.kind() {
-                "VariableDeclaration" if node["kind"].scalar() == "var" => {
+    fn function_body(&mut self, body: ListSpan, env: usize) -> Run<V> {
+        let mut pending: Vec<NodeId> = self.tree.list(body).to_vec();
+        while let Some(id) = pending.pop() {
+            match *self.tree.kind(id) {
+                NodeKind::VariableDeclaration {
+                    kind: VarKind::Var,
+                    name,
+                    ..
+                } => {
                     self.scopes[env]
                         .vars
-                        .entry(s(&node["name"]).into())
+                        .entry(self.tree.str(name).into())
                         .or_insert((V::Null, false));
                 }
-                "Block" | "For" | "While" | "ForOf" | "If" | "Try" | "Switch" | "Case"
-                | "SwitchCase" => {
-                    for key in [
-                        "body",
-                        "init",
-                        "consequent",
-                        "alternate",
-                        "block",
-                        "handler",
-                        "finalizer",
-                        "cases",
-                    ] {
-                        if let Some(child) = node.get(key) {
-                            pending.push(child);
-                        }
+                NodeKind::Block(list) => pending.extend_from_slice(self.tree.list(list)),
+                NodeKind::For(idx) => {
+                    let f = *self.tree.for_data(idx);
+                    pending.extend_from_slice(self.tree.list(f.init));
+                    pending.push(f.body);
+                }
+                NodeKind::While { body, .. } => {
+                    pending.push(body);
+                }
+                NodeKind::ForOf(idx) => {
+                    pending.push(self.tree.for_of_data(idx).body);
+                }
+                NodeKind::If {
+                    consequent,
+                    alternate,
+                    ..
+                } => {
+                    pending.push(consequent);
+                    if let Some(alt) = alternate.get() {
+                        pending.push(alt);
                     }
+                }
+                NodeKind::Try(idx) => {
+                    let t = *self.tree.try_data(idx);
+                    pending.push(t.block);
+                    if let Some(h) = t.handler.get() {
+                        pending.push(h);
+                    }
+                    if let Some(f) = t.finalizer.get() {
+                        pending.push(f);
+                    }
+                }
+                NodeKind::Switch { cases, .. } => {
+                    pending.extend_from_slice(self.tree.list(cases));
+                }
+                NodeKind::SwitchCase { body, .. } => {
+                    pending.extend_from_slice(self.tree.list(body));
                 }
                 _ => {}
             }
         }
         self.seq(body, env)
     }
-    fn seq(&mut self, body: &'a Ast, env: usize) -> Run<V> {
-        for n in arr(body) {
-            match n.kind() {
-                "FunctionDeclaration" => {
-                    let v = self.function(n, env, None);
-                    self.define(env, s(&n["name"]), v, true)
+    fn seq(&mut self, body: ListSpan, env: usize) -> Run<V> {
+        for &id in self.tree.list(body) {
+            match *self.tree.kind(id) {
+                NodeKind::Function(idx) => {
+                    let f = *self.tree.fn_data(idx);
+                    if f.kind == FnKind::FunctionDeclaration {
+                        let v = self.function(id, env, None);
+                        self.define(env, self.tree.str(f.name), v, true)
+                    }
                 }
-                "ClassDeclaration" => {
-                    let id = self.classes.len();
+                NodeKind::ClassDeclaration(idx) => {
+                    let name = self.tree.class_data(idx).name;
+                    let cid = self.classes.len();
                     self.capture(env);
-                    self.classes.push((n, env));
-                    self.define(env, s(&n["name"]), V::Class(id), true)
+                    self.classes.push((id, env));
+                    self.define(env, self.tree.str(name), V::Class(cid), true)
                 }
-                "VariableDeclaration" => {
+                NodeKind::VariableDeclaration { kind, name, .. } => {
                     let mut target = env;
-                    let var = n["kind"].scalar() == "var";
+                    let var = kind == VarKind::Var;
                     if var {
                         while !self.scopes[target].function {
                             target = self.scopes[target].parent.unwrap()
@@ -1029,46 +1051,50 @@ impl<'a> Vm<'a> {
                     }
                     self.scopes[target]
                         .vars
-                        .entry(s(&n["name"]).to_string())
+                        .entry(self.tree.str(name).to_string())
                         .or_insert((if var { V::Null } else { V::Tdz }, false));
                 }
                 _ => {}
             }
         }
-        for n in arr(body) {
-            self.eval(n, env)?;
+        for &id in self.tree.list(body) {
+            self.eval(id, env)?;
         }
         Ok(V::Null)
     }
-    fn values(&mut self, nodes: &'a Ast, env: usize) -> Run<Vec<V>> {
+    fn values(&mut self, nodes: ListSpan, env: usize) -> Run<Vec<V>> {
         let mut out = vec![];
-        for n in arr(nodes) {
-            if n.kind() == "Spread" {
-                let V::Obj(id) = self.eval(&n["argument"], env)? else {
+        for &id in self.tree.list(nodes) {
+            if let NodeKind::Spread(arg) = *self.tree.kind(id) {
+                let V::Obj(obj_id) = self.eval(arg, env)? else {
                     return Err(error(error_code::TypeMismatch, "Expected array"));
                 };
-                out.extend(self.objects[id].fields.values().cloned())
+                out.extend(self.objects[obj_id].fields.values().cloned())
             } else {
-                out.push(self.eval(n, env)?);
+                out.push(self.eval(id, env)?);
             }
         }
         Ok(out)
     }
-    fn target(&mut self, n: &'a Ast, env: usize) -> Run<(Option<V>, String)> {
-        if n.kind() == "Identifier" {
-            return Ok((None, s(&n["name"]).into()));
+    fn target(&mut self, id: NodeId, env: usize) -> Run<(Option<V>, String)> {
+        match *self.tree.kind(id) {
+            NodeKind::Identifier(name) => Ok((None, self.tree.str(name).into())),
+            NodeKind::MemberIdent {
+                object, property, ..
+            } => {
+                let v = self.eval(object, env)?;
+                Ok((Some(v), self.tree.str(property).into()))
+            }
+            NodeKind::MemberComputed {
+                object, property, ..
+            } => {
+                let v = self.eval(object, env)?;
+                let p = self.eval(property, env)?;
+                let k = self.string(&p);
+                Ok((Some(v), k))
+            }
+            _ => Err(error(error_code::RuntimeError, "Invalid assignment target")),
         }
-        if n.kind() != "Member" {
-            return Err(error(error_code::RuntimeError, "Invalid assignment target"));
-        }
-        let v = self.eval(&n["object"], env)?;
-        let k = if n["computed"].scalar() == true {
-            let p = self.eval(&n["property"], env)?;
-            self.string(&p)
-        } else {
-            s(&n["property"]).into()
-        };
-        Ok((Some(v), k))
     }
     fn write(&mut self, obj: Option<V>, k: String, value: V, env: usize) -> Run<()> {
         match obj {
@@ -1201,27 +1227,36 @@ impl<'a> Vm<'a> {
         }
     }
     fn parent(&self, class: usize) -> Run<Option<V>> {
-        let (n, e) = self.classes[class];
-        if n["superClass"].is_null() {
-            Ok(None)
-        } else {
-            self.lookup(e, s(&n["superClass"])).map(Some).map_err(|_| {
+        let (id, e) = self.classes[class];
+        let NodeKind::ClassDeclaration(idx) = *self.tree.kind(id) else {
+            unreachable!()
+        };
+        let super_class = self.tree.class_data(idx).super_class;
+        match self.tree.opt_str(super_class) {
+            None => Ok(None),
+            Some(name) => self.lookup(e, name).map(Some).map_err(|_| {
                 error(
                     error_code::RuntimeError,
-                    format!("Unknown parent class \"{}\"", s(&n["superClass"])),
+                    format!("Unknown parent class \"{name}\""),
                 )
-            })
+            }),
         }
     }
     fn method(&mut self, mut class: Option<V>, name: &str) -> Run<Option<V>> {
         for _ in 0..100 {
             match class {
                 Some(V::Class(id)) => {
-                    let (n, env) = self.classes[id];
-                    if let Some(m) = arr(&n["methods"])
-                        .iter()
-                        .find(|m| m["name"].scalar() == name)
-                    {
+                    let (cid, env) = self.classes[id];
+                    let NodeKind::ClassDeclaration(idx) = *self.tree.kind(cid) else {
+                        unreachable!()
+                    };
+                    let methods = self.tree.class_data(idx).methods;
+                    if let Some(&m) = self.tree.list(methods).iter().find(|&&m| {
+                        matches!(
+                            *self.tree.kind(m),
+                            NodeKind::Function(fidx) if self.tree.opt_str(self.tree.fn_data(fidx).name) == Some(name)
+                        )
+                    }) {
                         return Ok(Some(self.function(m, env, Some(id))));
                     }
                     class = self.parent(id)?
@@ -1244,7 +1279,7 @@ impl<'a> Vm<'a> {
         }
         match f {
             V::Fn(id) => {
-                let f = self.functions[id].clone();
+                let f = self.functions[id];
                 let env = self.scope(Some(f.env), true);
                 self.depth += 1;
                 let result = self.call_body(&f, env, this, args);
@@ -1290,45 +1325,59 @@ impl<'a> Vm<'a> {
             _ => Err(error(error_code::NotCallable, "Value is not callable")),
         }
     }
-    fn call_body(&mut self, f: &Function<'a>, env: usize, this: V, args: Vec<V>) -> Run<V> {
-        let n = f.node;
-        if n["arrow"].scalar() != true {
+    fn call_body(&mut self, f: &Function, env: usize, this: V, args: Vec<V>) -> Run<V> {
+        let NodeKind::Function(idx) = *self.tree.kind(f.node) else {
+            unreachable!()
+        };
+        let fn_data = *self.tree.fn_data(idx);
+        let fn_name = self.tree.opt_str(fn_data.name).unwrap_or_default();
+        if !fn_data.arrow {
             self.define(env, "this", this, false)
         }
         if let Some(id) = f.owner
-            && n["name"].scalar() == "constructor"
+            && fn_name == "constructor"
             && self.parent(id)?.is_some()
         {
             self.define(env, "#beforeSuper", V::Bool(true), false)
         }
         if let Some(id) = f.owner {
-            if n["name"].scalar() != "constructor" || self.parent(id)?.is_none() {
+            if fn_name != "constructor" || self.parent(id)?.is_none() {
                 self.define(env, "#beforeSuper", V::Bool(false), false)
             }
             self.define(env, "#owner", V::Class(id), true)
         }
-        let params = arr(&n["params"]);
-        if args.len() > params.len() && !params.last().is_some_and(|p| p["rest"].scalar() == true) {
+        let param_ids = self.tree.list(fn_data.params);
+        let last_is_rest = param_ids
+            .last()
+            .is_some_and(|&pid| matches!(*self.tree.kind(pid), NodeKind::Param { rest: true, .. }));
+        if args.len() > param_ids.len() && !last_is_rest {
             self.warnings.push(format!(
-                "Function {} received {} arguments, expected at most {}",
-                s(&n["name"]),
+                "Function {fn_name} received {} arguments, expected at most {}",
                 args.len(),
-                params.len()
+                param_ids.len()
             ))
         }
-        for (i, p) in params.iter().enumerate() {
-            let v = if p["rest"].scalar() == true {
+        for (i, &pid) in param_ids.iter().enumerate() {
+            let NodeKind::Param {
+                name: pname,
+                rest,
+                default,
+            } = *self.tree.kind(pid)
+            else {
+                unreachable!()
+            };
+            let v = if rest {
                 self.list(args.get(i..).unwrap_or_default().to_vec())?
             } else if let Some(v) = args.get(i) {
                 v.clone()
-            } else if !p["default"].is_null() {
-                self.eval(&p["default"], env)?
+            } else if let Some(def) = default.get() {
+                self.eval(def, env)?
             } else {
                 return Err(error(error_code::RuntimeError, "Missing required argument"));
             };
-            self.define(env, s(&p["name"]), v, false)
+            self.define(env, self.tree.str(pname), v, false)
         }
-        self.function_body(&n["body"], env)
+        self.function_body(fn_data.body, env)
     }
     fn call_method(&mut self, obj: V, k: &str, args: Vec<V>) -> Run<V> {
         if matches!(&obj, V::Date(_)) || matches!(&obj,V::Native(n)if n=="DateTime") {
@@ -1356,145 +1405,205 @@ impl<'a> Vm<'a> {
         }
         self.builtin(obj, k, args)
     }
+    fn eval_opt(&mut self, opt: OptNodeId, parent: NodeId, env: usize) -> Run<V> {
+        match opt.get() {
+            Some(id) => self.eval(id, env),
+            None => {
+                self.tick().map_err(|flow| match flow {
+                    Signal::Error(e) => Signal::Error(e.at_node(self.tree, parent)),
+                    other => other,
+                })?;
+                Ok(V::Null)
+            }
+        }
+    }
     // Отложенные операции держат левый операнд, пока вычисляется правый.
     // Сокращённые операции помещают в стек только выбранную ветвь.
-    fn eval(&mut self, root: &'a Ast, env: usize) -> Run<V> {
+    fn eval(&mut self, root: NodeId, env: usize) -> Run<V> {
         if self.stack.exhausted() {
             return Err(MslangError::new(
                 error_code::RuntimeError,
                 "Maximum execution depth exceeded",
             )
-            .at_node(root)
+            .at_node(self.tree, root)
             .into());
         }
+        let tree = self.tree;
         if !matches!(
-            root.kind(),
-            "Binary" | "Unary" | "Conditional" | "If" | "Logical"
+            tree.kind(root),
+            NodeKind::Binary { .. }
+                | NodeKind::Unary { .. }
+                | NodeKind::Conditional { .. }
+                | NodeKind::If { .. }
+                | NodeKind::Logical { .. }
         ) {
             return self.tick().and_then(|_| self.eval_node(root, env)).map_err(
                 |flow| match flow {
-                    Signal::Error(e) => Signal::Error(e.at_node(root)),
+                    Signal::Error(e) => Signal::Error(e.at_node(tree, root)),
                     other => other,
                 },
             );
         }
-        enum Frame<'n> {
-            Visit(&'n Ast),
-            Binary(&'n Ast),
-            Unary(&'n Ast),
-            Select(&'n Ast),
-            Logical(&'n Ast),
-            RequireBool(&'n Ast),
+        enum Frame {
+            Visit(NodeId),
+            Binary(NodeId),
+            Unary(NodeId),
+            Select(NodeId),
+            Logical(NodeId),
+            RequireBool(NodeId),
         }
         let mut frames = vec![Frame::Visit(root)];
         let mut values = Vec::new();
         while let Some(frame) = frames.pop() {
-            let n = match frame {
-                Frame::Visit(n)
-                | Frame::Binary(n)
-                | Frame::Unary(n)
-                | Frame::Select(n)
-                | Frame::Logical(n)
-                | Frame::RequireBool(n) => n,
+            let id = match frame {
+                Frame::Visit(id)
+                | Frame::Binary(id)
+                | Frame::Unary(id)
+                | Frame::Select(id)
+                | Frame::Logical(id)
+                | Frame::RequireBool(id) => id,
             };
             let located = |flow: Signal| match flow {
-                Signal::Error(e) => Signal::Error(e.at_node(n)),
+                Signal::Error(e) => Signal::Error(e.at_node(tree, id)),
                 other => other,
             };
             match frame {
                 Frame::Visit(_) => {
                     self.tick().map_err(located)?;
-                    match n.kind() {
-                        "Binary" if n["operator"].scalar() != "instanceof" => {
-                            frames.push(Frame::Binary(n));
-                            frames.push(Frame::Visit(&n["right"]));
-                            frames.push(Frame::Visit(&n["left"]));
+                    match *tree.kind(id) {
+                        NodeKind::Binary {
+                            op, left, right, ..
+                        } if op != BinOp::Instanceof => {
+                            frames.push(Frame::Binary(id));
+                            frames.push(Frame::Visit(right));
+                            frames.push(Frame::Visit(left));
                         }
-                        "Unary" => {
-                            frames.push(Frame::Unary(n));
-                            frames.push(Frame::Visit(&n["argument"]));
+                        NodeKind::Unary { arg, .. } => {
+                            frames.push(Frame::Unary(id));
+                            frames.push(Frame::Visit(arg));
                         }
-                        "Conditional" | "If" => {
-                            frames.push(Frame::Select(n));
-                            frames.push(Frame::Visit(&n["test"]));
+                        NodeKind::Conditional { test, .. } | NodeKind::If { test, .. } => {
+                            frames.push(Frame::Select(id));
+                            frames.push(Frame::Visit(test));
                         }
-                        "Logical" => {
-                            frames.push(Frame::Logical(n));
-                            frames.push(Frame::Visit(&n["left"]));
+                        NodeKind::Logical { left, .. } => {
+                            frames.push(Frame::Logical(id));
+                            frames.push(Frame::Visit(left));
                         }
-                        _ => values.push(self.eval_node(n, env).map_err(located)?),
+                        _ => values.push(self.eval_node(id, env).map_err(located)?),
                     }
                 }
                 Frame::Binary(_) => {
+                    let NodeKind::Binary { op, .. } = *tree.kind(id) else {
+                        unreachable!()
+                    };
                     let b = values.pop().unwrap();
                     let a = values.pop().unwrap();
-                    values.push(self.binary(s(&n["operator"]), a, b).map_err(located)?);
+                    values.push(self.binary(op, a, b).map_err(located)?);
                 }
                 Frame::Unary(_) => {
+                    let NodeKind::Unary { op, .. } = *tree.kind(id) else {
+                        unreachable!()
+                    };
                     let v = values.pop().unwrap();
-                    let op = s(&n["operator"]);
                     let result = match op {
-                        "!" => V::Bool(!v.boolean("!").map_err(located)?),
-                        "typeof" => V::Str(self.typeof_name(&v).into()),
-                        "-" | "+" => {
+                        UnaryOp::Not => V::Bool(!v.boolean("!").map_err(located)?),
+                        UnaryOp::Typeof => V::Str(self.typeof_name(&v).into()),
+                        UnaryOp::Neg | UnaryOp::Pos => {
                             let number = v.numeric().map_err(|_| {
                                 located(error(
                                     error_code::TypeMismatch,
-                                    format!("Operator {op} is not defined for {}", v.type_name()),
+                                    format!(
+                                        "Operator {} is not defined for {}",
+                                        op.as_str(),
+                                        v.type_name()
+                                    ),
                                 ))
                             })?;
-                            V::Num(if op == "-" { -number } else { number })
+                            V::Num(if op == UnaryOp::Neg { -number } else { number })
                         }
-                        _ => unreachable!(),
                     };
                     values.push(result);
                 }
                 Frame::Select(_) => {
                     let v = values.pop().unwrap();
-                    let yes = v
-                        .boolean(if n.kind() == "If" { "if" } else { "?:" })
-                        .map_err(located)?;
-                    frames.push(Frame::Visit(
-                        &n[if yes { "consequent" } else { "alternate" }],
-                    ));
+                    match *tree.kind(id) {
+                        NodeKind::If {
+                            consequent,
+                            alternate,
+                            ..
+                        } => {
+                            let yes = v.boolean("if").map_err(located)?;
+                            if yes {
+                                frames.push(Frame::Visit(consequent));
+                            } else if let Some(alt) = alternate.get() {
+                                frames.push(Frame::Visit(alt));
+                            } else {
+                                self.tick().map_err(located)?;
+                                values.push(V::Null);
+                            }
+                        }
+                        NodeKind::Conditional {
+                            consequent,
+                            alternate,
+                            ..
+                        } => {
+                            let yes = v.boolean("?:").map_err(located)?;
+                            frames.push(Frame::Visit(if yes { consequent } else { alternate }));
+                        }
+                        _ => unreachable!(),
+                    }
                 }
                 Frame::Logical(_) => {
-                    let op = s(&n["operator"]);
-                    let v = values.last().unwrap();
-                    let right = if op == "??" {
-                        *v == V::Null
-                    } else {
-                        v.boolean(op).map_err(located)? == (op == "&&")
+                    let NodeKind::Logical { op, right, .. } = *tree.kind(id) else {
+                        unreachable!()
                     };
-                    if right {
+                    let v = values.last().unwrap();
+                    let go_right = match op {
+                        LogicalOp::Nullish => *v == V::Null,
+                        LogicalOp::And => v.boolean("&&").map_err(located)?,
+                        LogicalOp::Or => !v.boolean("||").map_err(located)?,
+                    };
+                    if go_right {
                         values.pop();
-                        if op != "??" {
-                            frames.push(Frame::RequireBool(n));
+                        if op != LogicalOp::Nullish {
+                            frames.push(Frame::RequireBool(id));
                         }
-                        frames.push(Frame::Visit(&n["right"]));
+                        frames.push(Frame::Visit(right));
                     }
                 }
                 Frame::RequireBool(_) => {
+                    let NodeKind::Logical { op, .. } = *tree.kind(id) else {
+                        unreachable!()
+                    };
                     values
                         .last()
                         .unwrap()
-                        .boolean(s(&n["operator"]))
+                        .boolean(op.as_str())
                         .map_err(located)?;
                 }
             }
         }
         Ok(values.pop().unwrap())
     }
-    fn eval_node(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let out = match n.kind() {
-            "" | "FunctionDeclaration" | "ClassDeclaration" => V::Null,
-            "Literal" => {
-                if let Some(text) = n["value"].scalar().as_str() {
-                    self.allocate(text.len())?;
-                }
-                self.import(&Value::from_json(n["value"].scalar()))?
+    fn eval_node(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let out = match *self.tree.kind(id) {
+            NodeKind::Function(idx)
+                if self.tree.fn_data(idx).kind == FnKind::FunctionDeclaration =>
+            {
+                V::Null
             }
-            "This" => {
+            NodeKind::ClassDeclaration(_) => V::Null,
+            NodeKind::LitNull => V::Null,
+            NodeKind::LitBool(b) => V::Bool(b),
+            NodeKind::LitInt(n) => V::Num(n as f64),
+            NodeKind::LitFloat(f) => V::Num(f),
+            NodeKind::LitStr(r) => {
+                let text = self.tree.str(r);
+                self.allocate(text.len())?;
+                V::Str(text.to_owned())
+            }
+            NodeKind::This => {
                 if self.lookup(env, "#beforeSuper").ok() == Some(V::Bool(true)) {
                     return Err(error(
                         error_code::RuntimeError,
@@ -1506,401 +1615,476 @@ impl<'a> Vm<'a> {
                     _ => return Err(error(error_code::RuntimeError, "'this' is not available")),
                 }
             }
-            "Identifier" => self.lookup(env, s(&n["name"]))?,
-            "ExpressionStatement" => self.eval(&n["expression"], env)?,
-            "Function" => self.function(n, env, None),
-            "Member" => {
-                let (o, k) = self.target(n, env)?;
-                if n["computed"].scalar() == true && matches!(o, Some(V::Num(_) | V::Bool(_))) {
+            NodeKind::Identifier(name) => self.lookup(env, self.tree.str(name))?,
+            NodeKind::ExpressionStatement(expr) => self.eval(expr, env)?,
+            NodeKind::Function(_) => self.function(id, env, None),
+            NodeKind::MemberIdent { .. } => {
+                let (o, k) = self.target(id, env)?;
+                self.read(&o, &k, env)?
+            }
+            NodeKind::MemberComputed { .. } => {
+                let (o, k) = self.target(id, env)?;
+                if matches!(o, Some(V::Num(_) | V::Bool(_))) {
                     return Err(error(error_code::RuntimeError, "Cannot read offset"));
                 }
                 self.read(&o, &k, env)?
             }
-            "Return" => return Err(Signal::Return(self.eval(&n["argument"], env)?)),
-            "Throw" => return Err(Signal::Throw(self.eval(&n["argument"], env)?)),
-            "Break" => return Err(Signal::Break),
-            "Continue" => return Err(Signal::Continue),
-            "Block" => {
+            NodeKind::Return(arg) => return Err(Signal::Return(self.eval_opt(arg, id, env)?)),
+            NodeKind::Throw(arg) => return Err(Signal::Throw(self.eval_opt(arg, id, env)?)),
+            NodeKind::Break => return Err(Signal::Break),
+            NodeKind::Continue => return Err(Signal::Continue),
+            NodeKind::Block(body) => {
                 let local = self.scope(Some(env), false);
-                let result = self.seq(&n["body"], local);
+                let result = self.seq(body, local);
                 self.release(local);
                 result?
             }
-            "VariableDeclaration" => return self.eval_declaration(n, env),
-            "Exists" => match self.eval(&n["argument"], env) {
+            NodeKind::VariableDeclaration { .. } => return self.eval_declaration(id, env),
+            NodeKind::Exists(arg) => match self.eval(arg, env) {
                 Ok(v) => V::Bool(v != V::Null),
                 Err(Signal::Error(e))
-                    if e.code == "UnknownName" && n["argument"].kind() == "Identifier" =>
+                    if e.code == "UnknownName"
+                        && matches!(*self.tree.kind(arg), NodeKind::Identifier(_)) =>
                 {
                     V::Bool(false)
                 }
                 Err(e) => return Err(e),
             },
-            "Binary" => {
-                let a = self.eval(&n["left"], env)?;
-                let b = self.eval(&n["right"], env).map_err(|err| {
-                    if n["operator"].scalar() == "instanceof"
-                        && matches!(&err,Signal::Error(e)if e.code=="UnknownName")
+            NodeKind::Binary { op, left, right } => {
+                let a = self.eval(left, env)?;
+                let b = self.eval(right, env).map_err(|err| {
+                    if op == BinOp::Instanceof
+                        && matches!(&err, Signal::Error(e) if e.code == "UnknownName")
                     {
+                        let rname = match *self.tree.kind(right) {
+                            NodeKind::Identifier(name) => self.tree.str(name),
+                            _ => "",
+                        };
                         error(
                             error_code::UnknownName,
-                            format!("Unknown class \"{}\" in instanceof", s(&n["right"]["name"])),
+                            format!("Unknown class \"{rname}\" in instanceof"),
                         )
                     } else {
                         err
                     }
                 })?;
-                self.binary(s(&n["operator"]), a, b)?
+                self.binary(op, a, b)?
             }
-            "Assignment" | "Update" => return self.eval_assignment(n, env),
-            "Array" => return self.eval_array(n, env),
-            "Object" => return self.eval_object(n, env),
-            "Call" => return self.eval_call_node(n, env),
-            "New" => return self.eval_new(n, env),
-            "SuperCall" => return self.eval_super(n, env),
-            "Try" => return self.eval_try(n, env),
-            "Switch" => return self.eval_switch(n, env),
-            "While" | "For" | "ForOf" => return self.eval_loop(n, env),
+            NodeKind::Assignment { .. } | NodeKind::Update { .. } => {
+                return self.eval_assignment(id, env);
+            }
+            NodeKind::Array(_) => return self.eval_array(id, env),
+            NodeKind::Object(_) => return self.eval_object(id, env),
+            NodeKind::Call { .. } => return self.eval_call_node(id, env),
+            NodeKind::New { .. } => return self.eval_new(id, env),
+            NodeKind::SuperCall { .. } => return self.eval_super(id, env),
+            NodeKind::Try(_) => return self.eval_try(id, env),
+            NodeKind::Switch { .. } => return self.eval_switch(id, env),
+            NodeKind::While { .. } | NodeKind::For(_) | NodeKind::ForOf(_) => {
+                return self.eval_loop(id, env);
+            }
             _ => {
-                return Err(error(
-                    error_code::RuntimeError,
-                    format!("Unknown AST node {}", n.kind()),
-                ));
+                return Err(error(error_code::RuntimeError, "Unknown AST node"));
             }
         };
         Ok(out)
     }
-    fn eval_declaration(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let v = self.eval(&n["init"], env)?;
-            let mut target = env;
-            if n["kind"].scalar() != "var"
-                && self.scopes[target]
-                    .vars
-                    .get(s(&n["name"]))
-                    .is_some_and(|(v, _)| *v != V::Tdz)
-            {
-                return Err(error(
-                    error_code::RuntimeError,
-                    format!(
-                        "Identifier '{}' has already been declared in this block",
-                        s(&n["name"])
-                    ),
-                ));
-            }
-            if n["kind"].scalar() == "var" {
-                while !self.scopes[target].function {
-                    target = self.scopes[target].parent.unwrap()
-                }
-            }
-            self.define(target, s(&n["name"]), v, n["kind"].scalar() == "const");
-            V::Null
+    fn eval_declaration(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let NodeKind::VariableDeclaration { kind, name, init } = *self.tree.kind(id) else {
+            unreachable!()
         };
-        Ok(result)
-    }
-    fn eval_assignment(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let update = n.kind() == "Update";
-            let (o, k) = self.target(&n[if update { "argument" } else { "target" }], env)?;
-            let op = s(&n["operator"]);
-            let old = if op == "=" {
-                V::Null
-            } else {
-                self.read(&o, &k, env)?
-            };
-            if update && !matches!(old, V::Num(_)) {
-                return Err(error(
-                    error_code::TypeMismatch,
-                    format!("Operator {op} is not defined for {}", old.type_name()),
-                ));
+        let v = self.eval_opt(init, id, env)?;
+        let name_str = self.tree.str(name);
+        let mut target = env;
+        if kind != VarKind::Var
+            && self.scopes[target]
+                .vars
+                .get(name_str)
+                .is_some_and(|(v, _)| *v != V::Tdz)
+        {
+            return Err(error(
+                error_code::RuntimeError,
+                format!("Identifier '{name_str}' has already been declared in this block"),
+            ));
+        }
+        if kind == VarKind::Var {
+            while !self.scopes[target].function {
+                target = self.scopes[target].parent.unwrap()
             }
-            let rhs = if update {
-                V::Num(1.)
-            } else {
-                self.eval(&n["value"], env)?
-            };
-            let val = if op == "=" {
-                rhs
-            } else {
-                self.binary(&op[..1], old.clone(), rhs)?
-            };
-            self.write(o, k, val.clone(), env)?;
-            if update && n["prefix"].scalar() == false {
-                old
-            } else {
+        }
+        self.define(target, name_str, v, kind == VarKind::Const);
+        Ok(V::Null)
+    }
+    fn eval_assignment(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let result = match *self.tree.kind(id) {
+            NodeKind::Update { op, prefix, arg } => {
+                let (o, k) = self.target(arg, env)?;
+                let old = self.read(&o, &k, env)?;
+                if !matches!(old, V::Num(_)) {
+                    return Err(error(
+                        error_code::TypeMismatch,
+                        format!(
+                            "Operator {} is not defined for {}",
+                            op.as_str(),
+                            old.type_name()
+                        ),
+                    ));
+                }
+                let val = self.binary(op.bin_op(), old.clone(), V::Num(1.))?;
+                self.write(o, k, val.clone(), env)?;
+                if prefix { val } else { old }
+            }
+            NodeKind::Assignment { op, target, value } => {
+                let (o, k) = self.target(target, env)?;
+                let old = match op.bin_op() {
+                    None => V::Null,
+                    Some(_) => self.read(&o, &k, env)?,
+                };
+                let rhs = self.eval(value, env)?;
+                let val = match op.bin_op() {
+                    None => rhs,
+                    Some(bin) => self.binary(bin, old, rhs)?,
+                };
+                self.write(o, k, val.clone(), env)?;
                 val
             }
+            _ => unreachable!(),
         };
         Ok(result)
     }
-    fn eval_array(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let mut fields = IndexMap::new();
-            let mut i = 0usize;
-            for e in arr(&n["elements"]) {
-                match e.kind() {
-                    "Spread" => {
-                        let V::Obj(id) = self.eval(&e["argument"], env)? else {
-                            return Err(error(error_code::TypeMismatch, "Expected array"));
+    fn eval_array(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let NodeKind::Array(elements) = *self.tree.kind(id) else {
+            unreachable!()
+        };
+        let mut fields = IndexMap::new();
+        let mut i = 0usize;
+        for &eid in self.tree.list(elements) {
+            match *self.tree.kind(eid) {
+                NodeKind::Spread(arg) => {
+                    let V::Obj(oid) = self.eval(arg, env)? else {
+                        return Err(error(error_code::TypeMismatch, "Expected array"));
+                    };
+                    for (k, v) in &self.objects[oid].fields {
+                        let key = if k.parse::<usize>().is_ok() {
+                            i += 1;
+                            (i - 1).to_string()
+                        } else {
+                            k.clone()
                         };
-                        for (k, v) in &self.objects[id].fields {
-                            let key = if k.parse::<usize>().is_ok() {
-                                i += 1;
-                                (i - 1).to_string()
-                            } else {
-                                k.clone()
-                            };
-                            fields.insert(key, v.clone());
-                        }
-                    }
-                    "KeyedElement" => {
-                        let k = self.eval(&e["key"], env)?;
-                        if !matches!(k, V::Str(_) | V::Num(_)) {
-                            return Err(error(
-                                error_code::RuntimeError,
-                                "array key must be number or string",
-                            ));
-                        }
-                        let k = self.string(&k);
-                        if let Ok(j) = k.parse::<usize>() {
-                            i = i.max(j.saturating_add(1))
-                        }
-                        fields.insert(k, self.eval(&e["value"], env)?);
-                    }
-                    _ => {
-                        let mut v = self.eval(e, env)?;
-                        if let V::Obj(id) = v
-                            && self.objects[id].list
-                        {
-                            v = self.object(true, self.objects[id].fields.clone())
-                        }
-                        fields.insert(i.to_string(), v);
-                        i = i.saturating_add(1);
+                        fields.insert(key, v.clone());
                     }
                 }
+                NodeKind::KeyedElement { key, value } => {
+                    let k = self.eval(key, env)?;
+                    if !matches!(k, V::Str(_) | V::Num(_)) {
+                        return Err(error(
+                            error_code::RuntimeError,
+                            "array key must be number or string",
+                        ));
+                    }
+                    let k = self.string(&k);
+                    if let Ok(j) = k.parse::<usize>() {
+                        i = i.max(j.saturating_add(1))
+                    }
+                    fields.insert(k, self.eval(value, env)?);
+                }
+                _ => {
+                    let mut v = self.eval(eid, env)?;
+                    if let V::Obj(oid) = v
+                        && self.objects[oid].list
+                    {
+                        v = self.object(true, self.objects[oid].fields.clone())
+                    }
+                    fields.insert(i.to_string(), v);
+                    i = i.saturating_add(1);
+                }
             }
-            self.allocate(fields.len() * 16)?;
-            self.object(true, fields)
-        };
-        Ok(result)
+        }
+        self.allocate(fields.len() * 16)?;
+        Ok(self.object(true, fields))
     }
-    fn eval_object(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let mut fields = IndexMap::new();
-            for p in arr(&n["properties"]) {
-                fields.insert(s(&p["key"]).into(), self.eval(&p["value"], env)?);
-            }
-            self.allocate(fields.len() * 16)?;
-            self.object(false, fields)
+    fn eval_object(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let NodeKind::Object(properties) = *self.tree.kind(id) else {
+            unreachable!()
         };
-        Ok(result)
-    }
-    fn eval_call_node(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let callee = &n["callee"];
-            if callee.kind() == "Member" {
-                let (o, k) = self.target(callee, env)?;
-                let obj = o.unwrap();
-                if obj == V::Null && n["optional"].scalar() == true {
-                    V::Null
-                } else {
-                    let args = self.values(&n["arguments"], env)?;
-                    self.call_method(obj, &k, args)?
-                }
-            } else {
-                let f = self.eval(callee, env)?;
-                let a = self.values(&n["arguments"], env)?;
-                if !matches!(f, V::Native(_) | V::Fn(_)) && callee.kind() == "Identifier" {
-                    return Err(error(
-                        error_code::NotCallable,
-                        format!("Call global function {}", s(&callee["name"])),
-                    ));
-                }
-                self.call(f, a, V::Null)?
-            }
-        };
-        Ok(result)
-    }
-    fn eval_new(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let class = self.lookup(env, s(&n["callee"])).map_err(|_| {
-                error(
-                    error_code::UnknownName,
-                    format!("Unknown class \"{}\"", s(&n["callee"])),
-                )
-            })?;
-            let a = self.values(&n["arguments"], env)?;
-            if matches!(&class,V::Native(n) if n=="Array") {
-                self.builtin(class, "new", a)?
-            } else {
-                if !matches!(&class, V::Class(_) | V::Fn(_) | V::Native(_)) {
-                    return Err(error(
-                        error_code::NotCallable,
-                        format!("\"{}\" is not a constructor", s(&n["callee"])),
-                    ));
-                }
-                if let V::Fn(i) = class
-                    && self.functions[i].node["arrow"].scalar() == true
-                {
-                    return Err(error(
-                        error_code::NotCallable,
-                        format!("\"{}\" is not a constructor", s(&n["callee"])),
-                    ));
-                }
-                let v = self.object(false, IndexMap::new());
-                let V::Obj(i) = v else { unreachable!() };
-                self.objects[i].class = Some(class.clone());
-                if let Some(f) = self.method(Some(class), "constructor")? {
-                    self.call(f, a, v.clone())?;
-                }
-                v
-            }
-        };
-        Ok(result)
-    }
-    fn eval_super(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let V::Class(id) = self
-                .lookup(env, "#owner")
-                .map_err(|_| error(error_code::RuntimeError, "'super' is not available"))?
-            else {
-                return Err(error(error_code::RuntimeError, "super outside method"));
+        let mut fields = IndexMap::new();
+        for &pid in self.tree.list(properties) {
+            let NodeKind::Property { key, value } = *self.tree.kind(pid) else {
+                unreachable!()
             };
-            let parent = self.parent(id)?;
-            if parent.is_none() {
-                return Err(error(
-                    error_code::RuntimeError,
-                    "Cannot call super without extends",
-                ));
-            }
-            let method = n["method"].scalar().as_str().unwrap_or("constructor");
-            let f = self.method(parent, method)?;
-            let a = self.values(&n["arguments"], env)?;
-            if method == "constructor"
-                && let Some(scope) = self.binding(env, "#beforeSuper")
-            {
-                self.define(scope, "#beforeSuper", V::Bool(false), false)
-            }
-            if let Some(f) = f {
-                self.call(f, a, self.lookup(env, "this")?)?
-            } else if method == "constructor" {
+            fields.insert(self.tree.str(key).into(), self.eval(value, env)?);
+        }
+        self.allocate(fields.len() * 16)?;
+        Ok(self.object(false, fields))
+    }
+    fn eval_call_node(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let NodeKind::Call {
+            callee,
+            arguments,
+            optional,
+        } = *self.tree.kind(id)
+        else {
+            unreachable!()
+        };
+        let result = if matches!(
+            *self.tree.kind(callee),
+            NodeKind::MemberIdent { .. } | NodeKind::MemberComputed { .. }
+        ) {
+            let (o, k) = self.target(callee, env)?;
+            let obj = o.unwrap();
+            if obj == V::Null && optional {
                 V::Null
             } else {
+                let args = self.values(arguments, env)?;
+                self.call_method(obj, &k, args)?
+            }
+        } else {
+            let f = self.eval(callee, env)?;
+            let a = self.values(arguments, env)?;
+            if !matches!(f, V::Native(_) | V::Fn(_))
+                && let NodeKind::Identifier(name) = *self.tree.kind(callee)
+            {
                 return Err(error(
-                    error_code::RuntimeError,
-                    format!("Method '{method}' not found"),
+                    error_code::NotCallable,
+                    format!("Call global function {}", self.tree.str(name)),
                 ));
             }
+            self.call(f, a, V::Null)?
         };
         Ok(result)
     }
-    fn eval_try(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let mut r = self.eval(&n["block"], env);
-            if matches!(&r,Err(Signal::Error(e)) if matches!(e.code.as_str(),"StepLimit"|"TimeLimit"|"AllocLimit"))
+    fn eval_new(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let NodeKind::New { callee, arguments } = *self.tree.kind(id) else {
+            unreachable!()
+        };
+        let callee_name = self.tree.str(callee);
+        let class = self.lookup(env, callee_name).map_err(|_| {
+            error(
+                error_code::UnknownName,
+                format!("Unknown class \"{callee_name}\""),
+            )
+        })?;
+        let a = self.values(arguments, env)?;
+        let result = if matches!(&class, V::Native(n) if n == "Array") {
+            self.builtin(class, "new", a)?
+        } else {
+            if !matches!(&class, V::Class(_) | V::Fn(_) | V::Native(_)) {
+                return Err(error(
+                    error_code::NotCallable,
+                    format!("\"{callee_name}\" is not a constructor"),
+                ));
+            }
+            if let V::Fn(i) = class
+                && let NodeKind::Function(fidx) = *self.tree.kind(self.functions[i].node)
+                && self.tree.fn_data(fidx).arrow
             {
-                return r;
+                return Err(error(
+                    error_code::NotCallable,
+                    format!("\"{callee_name}\" is not a constructor"),
+                ));
             }
-            if !n["handler"].is_null() {
-                let catch = match &r {
-                    Err(Signal::Throw(v)) => Some(v.clone()),
-                    Err(Signal::Error(e)) => {
-                        let msg = if let (Some(l), Some(c)) = (e.line, e.column) {
-                            format!("[{l}:{c}] {}", e.message)
-                        } else {
-                            e.message.clone()
-                        };
-                        let v=self.import(&Value::from_json(&serde_json::json!({"code":e.code,"message":msg,"line":e.line,"column":e.column})))?;
-                        if let V::Obj(id) = v {
-                            self.objects[id].class = Some(V::Native("Error".into()))
-                        }
-                        Some(v)
-                    }
-                    _ => None,
-                };
-                if let Some(v) = catch {
-                    let local = self.scope(Some(env), false);
-                    self.define(local, s(&n["param"]), v, false);
-                    r = self.eval(&n["handler"], local);
-                    self.release(local)
-                }
+            let v = self.object(false, IndexMap::new());
+            let V::Obj(i) = v else { unreachable!() };
+            self.objects[i].class = Some(class.clone());
+            if let Some(f) = self.method(Some(class), "constructor")? {
+                self.call(f, a, v.clone())?;
             }
-            self.eval(&n["finalizer"], env)?;
-            r?
+            v
         };
         Ok(result)
     }
-    fn eval_switch(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let value = self.eval(&n["discriminant"], env)?;
-            let cases = arr(&n["cases"]);
-            let mut first = None;
-            for (i, c) in cases.iter().enumerate() {
-                if c["test"].is_null() {
-                    first = Some(i)
-                } else if self.eval(&c["test"], env)? == value {
-                    first = Some(i);
-                    break;
-                }
-            }
-            for c in &cases[first.unwrap_or(cases.len())..] {
-                match self.seq(&c["body"], env) {
-                    Err(Signal::Break) => break,
-                    r => {
-                        r?;
-                    }
-                }
-            }
+    fn eval_super(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let NodeKind::SuperCall { method, arguments } = *self.tree.kind(id) else {
+            unreachable!()
+        };
+        let V::Class(cid) = self
+            .lookup(env, "#owner")
+            .map_err(|_| error(error_code::RuntimeError, "'super' is not available"))?
+        else {
+            return Err(error(error_code::RuntimeError, "super outside method"));
+        };
+        let parent = self.parent(cid)?;
+        if parent.is_none() {
+            return Err(error(
+                error_code::RuntimeError,
+                "Cannot call super without extends",
+            ));
+        }
+        let method_name = self.tree.opt_str(method).unwrap_or("constructor");
+        let f = self.method(parent, method_name)?;
+        let a = self.values(arguments, env)?;
+        if method_name == "constructor"
+            && let Some(scope) = self.binding(env, "#beforeSuper")
+        {
+            self.define(scope, "#beforeSuper", V::Bool(false), false)
+        }
+        let result = if let Some(f) = f {
+            self.call(f, a, self.lookup(env, "this")?)?
+        } else if method_name == "constructor" {
             V::Null
+        } else {
+            return Err(error(
+                error_code::RuntimeError,
+                format!("Method '{method_name}' not found"),
+            ));
         };
         Ok(result)
     }
-    fn eval_loop(&mut self, n: &'a Ast, env: usize) -> Run<V> {
-        let result = {
-            let local = self.scope(Some(env), false);
-            self.seq(&n["init"], local)?;
-            let values = if n.kind() == "ForOf" {
-                let v = self.eval(&n["iterable"], local)?;
-                Some(match v {
-                    V::Obj(id) => self.objects[id]
-                        .fields
-                        .values()
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                    V::Str(x) => x.chars().map(|c| V::Str(c.to_string())).collect(),
-                    _ => return Err(error(error_code::TypeMismatch, "Expected iterable")),
-                })
-            } else {
-                None
+    fn eval_try(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let NodeKind::Try(idx) = *self.tree.kind(id) else {
+            unreachable!()
+        };
+        let t = *self.tree.try_data(idx);
+        let mut r = self.eval(t.block, env);
+        if matches!(&r, Err(Signal::Error(e)) if matches!(e.code.as_str(), "StepLimit" | "TimeLimit" | "AllocLimit"))
+        {
+            return r;
+        }
+        if let Some(handler_id) = t.handler.get() {
+            let catch = match &r {
+                Err(Signal::Throw(v)) => Some(v.clone()),
+                Err(Signal::Error(e)) => {
+                    let msg = if let (Some(l), Some(c)) = (e.line, e.column) {
+                        format!("[{l}:{c}] {}", e.message)
+                    } else {
+                        e.message.clone()
+                    };
+                    let v = self.import(&Value::from_json(
+                        &serde_json::json!({"code":e.code,"message":msg,"line":e.line,"column":e.column}),
+                    ))?;
+                    if let V::Obj(oid) = v {
+                        self.objects[oid].class = Some(V::Native("Error".into()))
+                    }
+                    Some(v)
+                }
+                _ => None,
             };
-            let mut i = 0;
-            loop {
-                self.tick()?;
-                if let Some(a) = &values {
-                    let Some(v) = a.get(i) else { break };
-                    self.define(local, s(&n["name"]), v.clone(), false);
-                    i += 1
-                } else if !n["test"].is_null()
-                    && !self.eval(&n["test"], local)?.boolean("loop condition")?
-                {
-                    break;
-                }
-                match self.eval(&n["body"], local) {
-                    Ok(_) | Err(Signal::Continue) => {}
-                    Err(Signal::Break) => break,
-                    Err(e) => return Err(e),
-                }
-                self.seq(&n["update"], local)?;
+            if let Some(v) = catch {
+                let local = self.scope(Some(env), false);
+                self.define(
+                    local,
+                    self.tree.opt_str(t.param).unwrap_or_default(),
+                    v,
+                    false,
+                );
+                r = self.eval(handler_id, local);
+                self.release(local)
             }
-            V::Null
-        };
-        Ok(result)
+        }
+        self.eval_opt(t.finalizer, id, env)?;
+        r
     }
-    fn binary(&mut self, op: &str, a: V, b: V) -> Run<V> {
+    fn eval_switch(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let NodeKind::Switch {
+            discriminant,
+            cases,
+        } = *self.tree.kind(id)
+        else {
+            unreachable!()
+        };
+        let value = self.eval(discriminant, env)?;
+        let case_ids = self.tree.list(cases);
+        let mut first = None;
+        for (i, &cid) in case_ids.iter().enumerate() {
+            let NodeKind::SwitchCase { test, .. } = *self.tree.kind(cid) else {
+                unreachable!()
+            };
+            match test.get() {
+                None => first = Some(i),
+                Some(test_id) => {
+                    if self.eval(test_id, env)? == value {
+                        first = Some(i);
+                        break;
+                    }
+                }
+            }
+        }
+        for &cid in &case_ids[first.unwrap_or(case_ids.len())..] {
+            let NodeKind::SwitchCase { body, .. } = *self.tree.kind(cid) else {
+                unreachable!()
+            };
+            match self.seq(body, env) {
+                Err(Signal::Break) => break,
+                r => {
+                    r?;
+                }
+            }
+        }
+        Ok(V::Null)
+    }
+    fn eval_loop(&mut self, id: NodeId, env: usize) -> Run<V> {
+        let local = self.scope(Some(env), false);
+        let (init, test, update, body, for_of) = match *self.tree.kind(id) {
+            NodeKind::While { test, body } => (
+                ListSpan::EMPTY,
+                OptNodeId::some(test),
+                ListSpan::EMPTY,
+                body,
+                None,
+            ),
+            NodeKind::For(idx) => {
+                let f = *self.tree.for_data(idx);
+                (f.init, f.test, f.update, f.body, None)
+            }
+            NodeKind::ForOf(idx) => {
+                let f = *self.tree.for_of_data(idx);
+                (
+                    ListSpan::EMPTY,
+                    OptNodeId::NONE,
+                    ListSpan::EMPTY,
+                    f.body,
+                    Some((f.name, f.iterable)),
+                )
+            }
+            _ => unreachable!(),
+        };
+        self.seq(init, local)?;
+        let values = if let Some((name, iterable)) = for_of {
+            let v = self.eval(iterable, local)?;
+            let items = match v {
+                V::Obj(oid) => self.objects[oid]
+                    .fields
+                    .values()
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                V::Str(x) => x.chars().map(|c| V::Str(c.to_string())).collect(),
+                _ => return Err(error(error_code::TypeMismatch, "Expected iterable")),
+            };
+            Some((name, items))
+        } else {
+            None
+        };
+        let mut i = 0;
+        loop {
+            self.tick()?;
+            if let Some((name, a)) = &values {
+                let Some(v) = a.get(i) else { break };
+                self.define(
+                    local,
+                    self.tree.opt_str(*name).unwrap_or_default(),
+                    v.clone(),
+                    false,
+                );
+                i += 1
+            } else if let Some(test_id) = test.get()
+                && !self.eval(test_id, local)?.boolean("loop condition")?
+            {
+                break;
+            }
+            match self.eval(body, local) {
+                Ok(_) | Err(Signal::Continue) => {}
+                Err(Signal::Break) => break,
+                Err(e) => return Err(e),
+            }
+            self.seq(update, local)?;
+        }
+        Ok(V::Null)
+    }
+    fn binary(&mut self, op: BinOp, a: V, b: V) -> Run<V> {
         Ok(match op {
-            "==" => V::Bool(a == b),
-            "!=" => V::Bool(a != b),
-            "instanceof" => {
+            BinOp::Eq => V::Bool(a == b),
+            BinOp::Neq => V::Bool(a != b),
+            BinOp::Instanceof => {
                 if !matches!(b, V::Class(_) | V::Fn(_) | V::Native(_)) {
                     return Err(error(
                         error_code::RuntimeError,
@@ -1929,7 +2113,7 @@ impl<'a> Vm<'a> {
                 }
                 V::Bool(found)
             }
-            "+" if matches!((&a, &b), (V::Str(_), V::Str(_))) => {
+            BinOp::Add if matches!((&a, &b), (V::Str(_), V::Str(_))) => {
                 let (V::Str(mut x), V::Str(y)) = (a, b) else {
                     unreachable!()
                 };
@@ -1939,7 +2123,9 @@ impl<'a> Vm<'a> {
             }
             _ => {
                 let (x, y) = match (&a, &b) {
-                    (V::Date(x), V::Date(y)) if matches!(op, "<" | ">" | "<=" | ">=") => {
+                    (V::Date(x), V::Date(y))
+                        if matches!(op, BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge) =>
+                    {
                         (*x as f64, *y as f64)
                     }
                     (V::Num(x), V::Num(y)) => (*x, *y),
@@ -1947,7 +2133,8 @@ impl<'a> Vm<'a> {
                         return Err(error(
                             error_code::TypeMismatch,
                             format!(
-                                "Operator {op} is not defined for {} and {}",
+                                "Operator {} is not defined for {} and {}",
+                                op.as_str(),
                                 a.type_name(),
                                 b.type_name()
                             ),
@@ -1955,22 +2142,24 @@ impl<'a> Vm<'a> {
                     }
                 };
                 match op {
-                    "+" => V::Num(x + y),
-                    "-" => V::Num(x - y),
-                    "*" => V::Num(x * y),
-                    "/" => V::Num(x / y),
-                    "%" => V::Num(x % y),
-                    "<" => V::Bool(x < y),
-                    ">" => V::Bool(x > y),
-                    "<=" => V::Bool(x <= y),
-                    ">=" => V::Bool(x >= y),
-                    "&" => V::Num((int64(x) & int64(y)) as f64),
-                    "|" => V::Num((int64(x) | int64(y)) as f64),
-                    "^" => V::Num((int64(x) ^ int64(y)) as f64),
-                    "<<" => V::Num(int64(x).wrapping_shl(int64(y) as u32 & 31) as f64),
-                    ">>" => V::Num(int64(x).wrapping_shr(int64(y) as u32 & 31) as f64),
-                    ">>>" => V::Num(((int64(x) as u32).wrapping_shr(int64(y) as u32 & 31)) as f64),
-                    _ => return Err(error(error_code::RuntimeError, "Unknown operator")),
+                    BinOp::Add => V::Num(x + y),
+                    BinOp::Sub => V::Num(x - y),
+                    BinOp::Mul => V::Num(x * y),
+                    BinOp::Div => V::Num(x / y),
+                    BinOp::Mod => V::Num(x % y),
+                    BinOp::Lt => V::Bool(x < y),
+                    BinOp::Gt => V::Bool(x > y),
+                    BinOp::Le => V::Bool(x <= y),
+                    BinOp::Ge => V::Bool(x >= y),
+                    BinOp::BitAnd => V::Num((int64(x) & int64(y)) as f64),
+                    BinOp::BitOr => V::Num((int64(x) | int64(y)) as f64),
+                    BinOp::BitXor => V::Num((int64(x) ^ int64(y)) as f64),
+                    BinOp::Shl => V::Num(int64(x).wrapping_shl(int64(y) as u32 & 31) as f64),
+                    BinOp::Shr => V::Num(int64(x).wrapping_shr(int64(y) as u32 & 31) as f64),
+                    BinOp::Ushr => {
+                        V::Num(((int64(x) as u32).wrapping_shr(int64(y) as u32 & 31)) as f64)
+                    }
+                    BinOp::Eq | BinOp::Neq | BinOp::Instanceof => unreachable!(),
                 }
             }
         })
